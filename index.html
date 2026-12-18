@@ -1594,8 +1594,8 @@ function show(name,arg){
  }else if(name==='conflict'){
   const rd=CF.remote;
   h=`<h2>☁️ 클라우드에 캐릭터가 있어요</h2><p>어느 기록으로 이어할지 골라 주세요. 고른 쪽이 다른 쪽을 덮어씁니다.</p>`
-   +`<div class="item"><div>⬇️ 클라우드 기록<small>${brief(rd)} · ${when(CF.remoteAt)}</small></div><button data-a="cfremote">불러오기</button></div>`
-   +(S?`<div class="item"><div>📱 이 기기 기록<small>${brief(S)} · ${when(S.at)}</small></div><button data-a="cflocal">올리기</button></div>`:'')
+   +`<div class="item"><div>⬇️ 클라우드 기록<small>${brief(rd&&Object.assign({},rd,{at:CF.remoteAt}))}</small></div><button data-a="cfremote">불러오기</button></div>`
+   +(S?`<div class="item"><div>📱 이 기기 기록<small>${brief(S)}</small></div><button data-a="cflocal">올리기</button></div>`:'')
    +`<p style="margin-top:8px">불러오기 = 클라우드 기록으로 이 기기를 덮어씁니다.<br>올리기 = 이 기기 기록을 클라우드에 올립니다.<br>정하기 전까지 클라우드 자동 저장은 멈춰 있습니다.</p>`;
  }else if(name==='cloud'){
   if(CF.state==='in'&&CF.user){
