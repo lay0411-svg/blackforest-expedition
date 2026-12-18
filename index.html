@@ -117,6 +117,8 @@ button.on{background:var(--brass);border-color:var(--brass);color:var(--ink)}
 .slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}.tile{cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:5px 2px;text-align:center}.tile canvas,.tile i{display:block;width:36px;height:36px;margin:0 auto}.tile small{display:block;font-size:11px;color:var(--dim)}
 .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
 textarea{width:100%;background:#10131f;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font:12px monospace;user-select:text;-webkit-user-select:text}
+input{width:100%;background:#10131f;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:10px 8px;font:14px var(--body);margin-top:6px;user-select:text;-webkit-user-select:text}
+.cfstat{font-size:12px;color:var(--dim);margin-top:6px}
 </style>
 <div id="sheet"><div id="box"></div><div id="tdeco" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><i class="rune"></i></div></div>
 <style>
@@ -361,7 +363,7 @@ const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function burst(x,y,n,c){const m=RM?Math.ceil(n/3):n;for(let i=0;i<m;i++){const a=rnd(0,7),v=rnd(80,260);fx.push({type:'spark',x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,c,t:rnd(.2,.5)})}}
 
 let phoneAt=0;
-function save(){if(!S)return;S.at=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S));phoneAt=S.at}catch(e){phoneAt=0}}
+function save(){if(!S)return;S.at=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S));phoneAt=S.at}catch(e){phoneAt=0}cfTouch()}
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));return d&&CLS[d.cls]?d:null}catch(e){return null}}
 function log(m,c){logs.push({m,c:c||'#ece4d0',t:5});if(logs.length>4)logs.shift();drawLog()}
 function drawLog(){$('log').innerHTML=logs.map(l=>`<div style="color:${l.c}">${l.m}</div>`).join('')}
@@ -384,11 +386,11 @@ function spawn(boss,far){
 }
 function enter(i){
  S.zone=i;P.y=450;mobs=[];fx=[];P.strike=null;kills=0;bossUp=false;P.x=450;P.y=ZONES[i].town?470:450;P.tx=P.target=null;
- if(i===TZI){tow.on=true;tow.floor=Math.max(1,tow.floor);$('zone').textContent=`시련의 탑 ${tow.floor}층`;makeGround();towerWave();log(`시련의 탑 ${tow.floor}층 — 몬스터를 모두 처치하면 다음 층이 열립니다.`,'#c78bff');save();return}
+ if(i===TZI){tow.on=true;tow.floor=Math.max(1,tow.floor);$('zone').textContent=`시련의 탑 ${tow.floor}층`;makeGround();towerWave();log(`시련의 탑 ${tow.floor}층 — 몬스터를 모두 처치하면 다음 층이 열립니다.`,'#c78bff');save();cfPush(true);return}
  if(tow.on){tow.on=false;tow.floor=1}
  for(let k=0;k<CROWD[S.crowd][1]*.5;k++)spawn(false,true);spawnT=-1.5;
  $('zone').textContent=ZONES[i].name;makeGround();log(`${ZONES[i].name}에 도착했습니다.`,'#d9a441');if(!ZONES[i].town)log('이름 빨강: 멀리서 덤빔 · 주황: 가까이 가면 · 흰색: 때려야 덤빔','#c9c4b4');
- S.vz=(S.vz||0)|(1<<i);save();
+ S.vz=(S.vz||0)|(1<<i);save();cfPush(true);
 }
 
 /* 소리: 모두 브라우저에서 직접 합성 */
@@ -632,7 +634,8 @@ function die(m){
   if(Math.random()<.01)loot(Object.keys(SLOT)[Math.random()*7|0],TIER(),m.x,m.y);
   if(!tow.on&&++kills>=60&&!bossUp){kills=0;bossUp=true;spawn(true);play('boss');log(`${ZONES[S.zone].boss}이(가) 나타났습니다!`,'#ff8a75');banner('보스 출현',ZONES[S.zone].boss)}
  }
- while(S.exp>=need()){S.exp-=need();S.lv++;play('level');S.hp=maxHp();S.mp=maxMp();log(`레벨 ${S.lv} 달성!`,'#ffd36b');banner('LEVEL UP','Lv.'+S.lv,'lv');fx.push({type:'ring',x:P.x,y:P.y,r:70,c:'#ffd36b',t:.8,d:.8})}
+ const lv0=S.lv;while(S.exp>=need()){S.exp-=need();S.lv++;play('level');S.hp=maxHp();S.mp=maxMp();log(`레벨 ${S.lv} 달성!`,'#ffd36b');banner('LEVEL UP','Lv.'+S.lv,'lv');fx.push({type:'ring',x:P.x,y:P.y,r:70,c:'#ffd36b',t:.8,d:.8})}
+ if(S.lv>lv0)cfPush(true);else cfTouch();
  if(tow.on&&mobs.length===0)towerClear();
 }
 function nearest(from,max){let b=null,bd=max||1e9;for(const m of mobs){const d=dist(from,m);if(d<bd){bd=d;b=m}}return b}
@@ -1544,7 +1547,7 @@ function show(name,arg){
  open=name;menuArg=arg;paused=name==='start'||name==='dead';sig=menuSig();const b=$('box');let h='';$('sheet').dataset.m=name;
  document.body.classList.toggle('title',name==='start');
  if(name==='start'){
-  h='<h2>검은숲 원정</h2><p>직업을 고르세요. 땅을 누르면 이동하고, 몬스터를 누르면 공격합니다.</p>'+Object.entries(CLS).map(([k,c])=>item(c.name,c.desc,'cls:'+k,'선택')).join('')+'<button class="wide" data-a="savemenu">저장 코드로 이어하기</button>';
+  h='<h2>검은숲 원정</h2><p>직업을 고르세요. 땅을 누르면 이동하고, 몬스터를 누르면 공격합니다.</p>'+Object.entries(CLS).map(([k,c])=>item(c.name,c.desc,'cls:'+k,'선택')).join('')+'<button class="wide" data-a="savemenu">저장 코드로 이어하기</button>'+cfStartButton();
  }else if(name==='bag'){
   if(arg?.tab)tab=arg.tab;const msg=typeof arg==='string'?arg:(arg?.msg||'');
   const tile=t=>{const it=worn(t);return `<div class="tile" data-a="info:${t}" style="border-color:${it?RAR[it.rar][2]:'var(--line)'}">${it?`<canvas width="72" height="72" data-ic="${t}:${it.tier}"></canvas>`:'<i></i>'}<small>${SLOT[t].label} +${S[SLOT[t].lv]}</small></div>`};
@@ -1581,21 +1584,38 @@ function show(name,arg){
  }else if(name==='map'){
   h='<h2>사냥터</h2><p>몬스터 60마리를 잡으면 보스가 나타납니다.</p>'+[4,0,1,2,3,5,9,6,10,7,11,8,12].map(i=>{const z=ZONES[i];return item(z.name,z.town?'안전한 곳 · HP와 MP가 빨리 찹니다':`권장 Lv.${z.lv} 이상 · 보스 ${z.boss}`,'go:'+i,i===S.zone?'현재 위치':'이동',i===S.zone)}).join('')+`<button class="wide" data-a="adv">모험 · 의뢰 · 도감 · 업적</button>`+item('시련의 탑',`무한 던전 · 최고 ${S.tb}층 · 층마다 보상`,'tower',tow.on?'이어서':'입장',S.lv<5)+`<button class="wide" data-a="crowd">몬스터 수: ${CROWD[S.crowd][0]}</button><button class="wide" data-a="savemenu">저장·이어하기</button><button class="wide" data-a="reset">처음부터 다시 하기</button>`;
  }else if(name==='save'){
-  save();const on=CL.state!=='off'&&CL.state!=='init';
-  const stateText={init:'서버에 연결하는 중…',off:'이 환경에서는 계정 서버 저장을 쓰지 않습니다.',retry:'연결 실패',ask:'자동 저장 멈춤 (아래에서 선택)',ready:'자동 저장 켜짐 (1분마다)'}[CL.state];
+  save();
   h=`<h2>저장·이어하기</h2>`
   +(S?`<h2 style="font-size:17px">휴대폰 저장</h2><p>${phoneAt?'자동 저장 중 · '+when(phoneAt):'이 화면에서는 휴대폰에 저장할 수 없습니다.'}<br>이 브라우저에 자동 저장됩니다. 브라우저 데이터를 지우면 사라지니 저장 코드를 남겨 두세요.</p>`:'')
-  +(CL.state==='off'?'':`<h2 style="font-size:17px">서버 저장</h2><p>${stateText}${CL.msg?'<br>'+CL.msg:''}<br>서버: ${brief(CL.rec)}</p>`
-  +(on?`${S?'<button class="wide" data-a="cnow">지금 서버에 저장</button>':''}${CL.rec?'<button class="wide" data-a="cload">서버 저장 불러오기</button>':''}<p style="margin-top:12px">보관 칸: ${brief(CL.keepRec)}</p>${S?'<button class="wide" data-a="ksave">보관 칸에 저장</button>':''}${CL.keepRec?'<button class="wide" data-a="kload">보관 칸 불러오기</button>':''}`:''))
-  +(S&&CL.dl?'<button class="wide" data-a="fsave">휴대폰에 파일로 저장</button>':'')
+  +`<h2 style="font-size:17px">☁️ 클라우드 저장</h2><p>${cfStatusText()}</p><button class="wide" data-a="cloud">${CF.state==='in'?'☁️ 클라우드 관리 · '+esc(CF.user||''):'☁️ 클라우드 로그인 / 회원가입'}</button>`
   +`<label style="display:block;margin-top:10px">저장 파일 불러오기<br><input id="file" type="file" accept=".txt,text/plain" style="max-width:100%;margin-top:4px;color:var(--text)"></label>`
   +(S?`<textarea id="code" rows="2" readonly style="margin-top:10px">${encode()}</textarea><button class="wide" data-a="copy">저장 코드 복사</button>`:'')
   +`<textarea id="paste" rows="2" placeholder="저장 코드를 붙여 넣으세요" style="margin-top:10px"></textarea><button class="wide" data-a="restore">이 코드로 이어하기</button><p id="smsg" style="color:var(--brass);margin-top:8px"></p>`;
  }else if(name==='conflict'){
-  h=`<h2>서버에 저장된 캐릭터가 있어요</h2><p>서버: ${brief(CL.rec)}<br>지금: ${brief(S&&{cls:S.cls,lv:S.lv,gold:S.gold,at:CL.boot})}</p><button class="wide" data-a="cload">서버 저장 불러오기</button><p style="margin-top:10px">지금 캐릭터로 계속하면 서버 기록은 그대로 두고, 서버 자동 저장만 멈춥니다.</p>`;
+  const rd=CF.remote;
+  h=`<h2>☁️ 클라우드에 캐릭터가 있어요</h2><p>어느 기록으로 이어할지 골라 주세요. 고른 쪽이 다른 쪽을 덮어씁니다.</p>`
+   +`<div class="item"><div>⬇️ 클라우드 기록<small>${brief(rd)} · ${when(CF.remoteAt)}</small></div><button data-a="cfremote">불러오기</button></div>`
+   +(S?`<div class="item"><div>📱 이 기기 기록<small>${brief(S)} · ${when(S.at)}</small></div><button data-a="cflocal">올리기</button></div>`:'')
+   +`<p style="margin-top:8px">불러오기 = 클라우드 기록으로 이 기기를 덮어씁니다.<br>올리기 = 이 기기 기록을 클라우드에 올립니다.<br>정하기 전까지 클라우드 자동 저장은 멈춰 있습니다.</p>`;
+ }else if(name==='cloud'){
+  if(CF.state==='in'&&CF.user){
+   h=`<h2>☁️ 클라우드 저장</h2><p><b style="color:var(--brass)">${esc(CF.user)}</b> 계정으로 로그인됨 · ${CF.needChoose?'로컬/클라우드 선택 필요':esc(CF.msg||'자동 저장 켜짐')}${CF.lastAt?'<br>마지막 클라우드 저장: '+when(CF.lastAt):''}</p>`
+    +`<div class="item"><div>📱 이 기기 기록<small>${brief(S)}</small></div></div>`
+    +`<button class="wide" data-a="cfnow" ${S?'':'disabled'}>지금 클라우드에 저장</button>`
+    +`<button class="wide" data-a="cfpull">클라우드에서 불러오기</button>`
+    +`<button class="wide" data-a="cflogout">로그아웃</button>`
+    +`<p class="cfstat">로그인한 동안 자동 저장됩니다(약 25초마다 · 레벨업·장비 획득·사냥터 이동·나갈 때).<br>로그아웃해도 이 기기의 휴대폰 저장은 그대로 남습니다.</p>`;
+  }else{
+   h=`<h2>☁️ 클라우드 로그인</h2><p>아이디 하나로 어느 기기·브라우저에서든 같은 캐릭터로 이어서 플레이합니다. 로그인하지 않아도 휴대폰에만 저장하며 놀 수 있습니다.</p>`
+    +`<input id="cfUser" value="${esc(CF.draftU||'')}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="아이디 (영문·숫자·_ 3~20자)">`
+    +`<input id="cfPass" type="password" autocomplete="current-password" placeholder="비밀번호 (4자 이상)">`
+    +`<button class="wide" data-a="cflogin" ${CF.busy?'disabled':''}>로그인</button>`
+    +`<button class="wide" data-a="cfsignup" ${CF.busy?'disabled':''}>처음이면 회원가입</button>`
+    +`<p id="cfmsg" style="color:var(--brass);margin-top:8px">${esc(CF.msg||'')}</p>`;
+  }
  }else if(name==='chars'){
   const tile=t=>{const it=worn(t);return `<div class="tile" data-a="info:${t}" style="border-color:${it?RAR[it.rar][2]:'var(--line)'}">${it?`<canvas width="72" height="72" data-ic="${t}:${it.tier}"></canvas>`:'<i></i>'}<small>${SLOT[t].label} +${S[SLOT[t].lv]}</small></div>`};
-  h='<h2>캐릭터</h2><div class="doll"><canvas id="doll" width="260" height="300"></canvas><div><p style="margin:0"><b style="font:700 17px var(--display)">'+C().name+'</b> · Lv.'+S.lv+'<br>경험치 '+(S.exp/need()*100).toFixed(1)+'%<br>공격력 '+atk()+'<br>방어력 '+def()+'<br>최대 HP '+maxHp()+' · MP '+maxMp()+'<br>공격 속도 '+Math.round(atkRate()*100)+'%<br>이동 속도 '+Math.round(moveSpd()/1.1)+'%<br>치명타 '+(10+affSum('crit'))+'%</p></div></div>'
+  h='<h2>캐릭터</h2>'+cfCloudBar()+'<div class="doll"><canvas id="doll" width="260" height="300"></canvas><div><p style="margin:0"><b style="font:700 17px var(--display)">'+C().name+'</b> · Lv.'+S.lv+'<br>경험치 '+(S.exp/need()*100).toFixed(1)+'%<br>공격력 '+atk()+'<br>방어력 '+def()+'<br>최대 HP '+maxHp()+' · MP '+maxMp()+'<br>공격 속도 '+Math.round(atkRate()*100)+'%<br>이동 속도 '+Math.round(moveSpd()/1.1)+'%<br>치명타 '+(10+affSum('crit'))+'%</p></div></div>'
    +'<div class="slots">'+Object.keys(SLOT).map(tile).join('')+'</div>'
    +'<p>마법인형: '+(S.doll?'불꽃 정령 (골드 획득 +10%)':'없음 — 상점에서 구매')+'<br>변신 주문서 '+S.poly+'장'+(S.tP>0?' · 변신 중 '+Math.ceil(S.tP)+'초':'')+'<br>몬스터 도감 '+dexN()+'/36 · 장비 컬렉션 '+colTiers()+'/8등급</p>'
    +'<h2 style="font-size:17px;margin-top:10px">특성 · 남은 포인트 '+spFree()+'</h2>'
@@ -1640,11 +1660,10 @@ function show(name,arg){
  }else if(name==='dead'){
   h=`<h2>쓰러졌습니다</h2><p>경험치 ${arg}을 잃었습니다. HP를 모두 회복하고 다시 시작합니다. 자주 쓰러지면 낮은 사냥터로 옮기거나 장비를 강화하세요.</p>`;
  }
- if(name!=='start')h+=`<button class="wide" data-a="close">${name==='reset'?'취소':name==='conflict'?'지금 캐릭터로 계속':'게임으로 돌아가기'}</button>`;
- else if(CL.rec)h+=`<p style="margin-top:12px">서버: ${brief(CL.rec)}</p><button class="wide" data-a="cload">서버 저장 불러오기</button>`;
+ if(name!=='start')h+=`<button class="wide" data-a="close">${name==='reset'?'취소':name==='conflict'?'나중에 정하기':name==='cloud'&&!S?'돌아가기':'게임으로 돌아가기'}</button>`;
  b.innerHTML=h;icons();
  const hide=name==='start';for(const id of ['mm','buffs','qs','joy','bAtk','bSkill','guide']){const el=$(id);if(el)el.style.visibility=hide?'hidden':''}
- const file=$('file');if(file)file.onchange=async()=>{const t=await file.files[0]?.text().catch(()=>null);if(!swapTo(t&&decode(t),'저장 파일'))smsg('저장 파일이 올바르지 않습니다.');else if(CL.rec)CL.state='ask'};$('sheet').style.display='flex';b.scrollTop=0;
+ const file=$('file');if(file)file.onchange=async()=>{const t=await file.files[0]?.text().catch(()=>null);if(!swapTo(t&&decode(t),'저장 파일'))smsg('저장 파일이 올바르지 않습니다.');else if(CF.state==='in'){CF.needChoose=false;cfPush(true)}};$('sheet').style.display='flex';b.scrollTop=0;
 }
 let menuArg,sig='';
 const menuSig=()=>S?[open==='bag'?0:S.gold,S.pot,S.mpot,S.sell,S.sw,S.sa,S.bl,S.wp,S.ar,S.lv,S.inv.length,JSON.stringify(S.eq),S.sx,S.hst,S.brv,S.poly,S.doll,S.tP>0?Math.ceil(S.tP):0,S.qw,S.k.kill,S.k.boss,S.k.enh,S.k.sm,S.tb,spUsed(),S.skl,S.dq?.wb,S.dq?.q?.map(x=>x.cur+(x.done?1000:0)).join(),dexN(),colTiers(),S.inv.map(i=>(i.smelt||0)+(i.sf||0)).join()].join():'';
@@ -1727,44 +1746,119 @@ function doll(time){
  g=c.getContext('2d');box(0,0,260,300,'#0d0a08');g.save();g.translate(108,218);g.scale(3.5,3.5);Object.assign(P,{x:0,y:0,face:1,swing:0,spin:0,moving:false,cd:0});hero(time);g.restore();
  Object.assign(P,{x:old.x,y:old.y,face:old.f,swing:old.sw,spin:old.sp,moving:old.mv,cd:old.cd});g=main;
 }
-/* 서버 저장: 로그인한 본인만 읽고 쓰는 칸 */
-let DEV;try{DEV=localStorage.getItem('bf-dev')||newId();localStorage.setItem('bf-dev',DEV)}catch(e){DEV=newId()}
-const CL={state:'init',ref:null,keep:null,rec:null,keepRec:null,seen:0,boot:0,busy:false,msg:'',dl:null,asked:false};
+/* ☁️ 클라우드 저장: Cloudflare Workers + KV 무료 서버 (AI 다중 회의실 합의안 반영) */
+const CF_URL='https://blackforest-save.lay0411.workers.dev';
+const CF_LS='blackforest-cloud';
+const CF_EVERY=25;      /* 자동 동기화 주기(초) */
+const CF_MIN_GAP=12000; /* 이벤트 저장 최소 간격(ms) — KV 무료 쓰기 한도 보호 */
+const CF={state:'out',user:null,token:null,ready:false,busy:false,msg:'',lastAt:0,lastPushAt:0,lastSig:'',remote:null,remoteAt:0,remoteRev:'',rev:'',needChoose:false,asked:false,tmr:0,draftU:''};
+try{const s=JSON.parse(localStorage.getItem(CF_LS)||'null');if(s&&s.t&&s.u){CF.token=s.t;CF.user=s.u;CF.state='in'}}catch(e){}
 const when=t=>t?new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'없음';
 const brief=r=>r?`${CLS[r.cls]?.name||'캐릭터'} Lv.${Number(r.lv)||1} · ${(Number(r.gold)||0).toLocaleString()} 골드 · ${when(Number(r.at))}`:'저장 없음';
-const record=()=>({data:JSON.stringify(S),at:Date.now(),cid:S.cid,dev:DEV,cls:S.cls,lv:S.lv,gold:S.gold});
-const parseRec=r=>{try{return decode(btoa(encodeURIComponent(r.data)))}catch(e){return null}};
-const redraw=()=>{if(open==='save'||open==='start'){const y=$('box').scrollTop,t=$('paste')?.value;armed='';show(open);if(t)$('paste').value=t;$('box').scrollTop=y}};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cfSig=o=>{const d=o||S;if(!d)return '';return JSON.stringify(d,(k,v)=>k==='at'?undefined:v)};
+const cfSaveToken=(t,u)=>{CF.token=t;CF.user=u;CF.state='in';try{localStorage.setItem(CF_LS,JSON.stringify({t,u}))}catch(e){}};
+const cfDropToken=()=>{CF.token=null;CF.user=null;CF.state='out';CF.ready=false;try{localStorage.removeItem(CF_LS)}catch(e){}};
+async function cfCall(method,path,body,opt){
+ const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),12000);
+ try{
+  const r=await fetch(CF_URL+path,{method,headers:Object.assign({'Content-Type':'application/json'},CF.token?{Authorization:'Bearer '+CF.token}:{}),body:body!==undefined?JSON.stringify(body):undefined,keepalive:!!(opt&&opt.keepalive),signal:(opt&&opt.keepalive)?undefined:ctl.signal});
+  let j=null;try{j=await r.json()}catch(e){}
+  return {status:r.status,data:j||{}};
+ }catch(e){return {status:0,data:{ok:false,error:'network',message:'클라우드에 연결하지 못했어요. 잠시 뒤 다시 시도합니다.'}}}
+ finally{clearTimeout(tm)}
+}
+const cfStatusText=()=>{
+ if(CF.state==='in')return `<b style="color:var(--brass)">${esc(CF.user)}</b> 로그인됨 · ${CF.needChoose?'로컬/클라우드 선택 필요':esc(CF.msg||'자동 저장 켜짐')}${CF.lastAt?' · 마지막 저장 '+when(CF.lastAt):''}`;
+ if(CF.busy)return '연결 중…';
+ return esc(CF.msg||'로그인하면 어느 기기에서든 같은 아이디로 이어서 플레이합니다. 로그인 없이 휴대폰에만 저장해도 됩니다.');
+};
+const cfStartButton=()=>CF.state==='in'&&CF.user?`<button class="wide" data-a="cloud">☁️ 클라우드 켜짐 · ${esc(CF.user)}${CF.needChoose?' · 선택 필요':''}</button>`:'<button class="wide" data-a="cloud">☁️ 클라우드 로그인 / 회원가입</button>';
+const cfCloudBar=()=>`<p class="cfstat">☁️ ${CF.state==='in'?esc(CF.user)+' · '+(CF.needChoose?'로컬/클라우드 선택 필요':esc(CF.msg||'클라우드 자동 저장 켜짐')):'로그아웃 상태 · 휴대폰에만 저장 중'}</p><button class="wide" data-a="cloud">${CF.state==='in'?'☁️ 클라우드 관리':'☁️ 클라우드 로그인 / 회원가입'}</button>`;
+const redraw=()=>{if(['save','start','chars','cloud','conflict'].includes(open)){const y=$('box').scrollTop,t=$('paste')?.value;armed='';show(open);if(t)$('paste').value=t;$('box').scrollTop=y}};
+/* 원격 기록을 이 기기로 불러온다 (합의: 클라우드가 빈 경우에만 로컬 자동 업로드) */
+function cfAdopt(){
+ const d=clean(CF.remote);if(!d){CF.msg='클라우드 기록을 읽을 수 없어요.';return false}
+ CF.needChoose=false;CF.asked=false;
+ CF.rev=CF.remoteRev||'';CF.lastSig=cfSig(d);CF.lastAt=CF.remoteAt;CF.lastPushAt=Date.now();
+ if(!swapTo(d,'클라우드 저장')){CF.lastSig='';return false}
+ CF.msg='클라우드 저장을 불러왔습니다.';return true;
+}
+async function cfReconcile(){
+ CF.ready=true;CF.needChoose=false;
+ const local=S;
+ if(!CF.remote){
+  if(local){const ok=await cfPush(true);CF.msg=ok?'이 기기의 기록을 클라우드에 올렸습니다.':'이 기기의 기록을 클라우드에 올리지 못했어요.'}
+  else CF.msg='클라우드 저장이 비어 있어요. 게임을 시작하면 자동으로 저장됩니다.';
+ }else if(!local){
+  cfAdopt();
+ }else if(cfSig()===cfSig(CF.remote)){
+  CF.lastSig=cfSig();CF.lastAt=CF.remoteAt;CF.rev=CF.remoteRev||'';CF.msg='';
+ }else{
+  CF.needChoose=true;CF.asked=false;CF.msg='이 기기와 클라우드에 다른 기록이 있어요. 어느 기록으로 이어할지 골라 주세요.';
+  if(!open||open==='cloud')show('conflict');
+ }
+ if(['cloud','save','start','chars','conflict'].includes(open))redraw();
+}
+async function cfLoadRemote(){
+ const r=await cfCall('GET','/save');
+ if(r.status===200&&r.data.ok){CF.remote=r.data.data||null;CF.remoteAt=r.data.updatedAt||0;CF.remoteRev=r.data.rev||'';return true}
+ if(r.status===401){cfDropToken();CF.msg='로그인이 만료됐어요. 다시 로그인해 주세요.';return false}
+ CF.msg=r.data.message||'클라우드에 연결하지 못했어요.';return false;
+}
 async function initCloud(){
- try{
-  if(!window.claude?.use)throw 0;
-  const [db,user,dl]=await Promise.all(['db','user','downloads'].map(n=>window.claude.use(n)));
-  CL.dl=dl;const id=await user?.id();if(!db||!id)throw 0;
-  CL.ref=db.doc('data/users/'+id+'/save');CL.keep=db.doc('data/users/'+id+'/keep');
-  await reconcile();
-  CL.keep.get().then(k=>{CL.keepRec=k.exists?k.data():null;redraw()}).catch(()=>{});
- }catch(e){CL.state='off';redraw()}
+ if(CF.state!=='in'||!CF.token){CF.ready=true;return}
+ const ok=await cfLoadRemote();
+ if(!ok){CF.ready=true;if(open)redraw();return}
+ await cfReconcile();
 }
-/* 서버 기록을 읽기 전에는 절대 덮어쓰지 않음 */
-async function reconcile(){
- try{
-  const snap=await CL.ref.get();
-  if(!snap.exists){if(snap.metadata?.fromCache)throw 0;CL.rec=null;CL.state='ready';CL.msg='';if(S)cloudSave();}
-  else{const r=snap.data();CL.rec=r;
-   if(S&&r.cid===S.cid&&(r.dev===DEV||r.at<=CL.boot)){CL.state='ready';CL.seen=r.at}
-   else CL.state='ask';
-   CL.msg='';}
- }catch(e){CL.state='retry';CL.msg='서버에 연결하지 못했습니다. 휴대폰에는 저장되고 있습니다.'}
- redraw();
+/* 변경이 있을 때만 올린다. force=true면 즉시(레벨업·사냥터 이동·로그아웃), 아니면 최소 간격을 지켜 예약 */
+async function cfPush(force,keepalive){
+ if(CF.state!=='in'||!CF.token||!S||!CF.ready||CF.busy||CF.needChoose)return false;
+ const sig=cfSig();
+ if(sig===CF.lastSig)return false;
+ if(!force&&Date.now()-CF.lastPushAt<CF_MIN_GAP)return false;
+ CF.busy=true;
+ const r=await cfCall('POST','/save',{data:S,baseRev:CF.rev||''},{keepalive:!!keepalive});
+ CF.busy=false;
+ if(r.status===200&&r.data.ok){CF.lastSig=sig;CF.lastAt=r.data.updatedAt||Date.now();CF.lastPushAt=Date.now();CF.rev=r.data.rev||CF.rev;CF.remoteRev=CF.rev;CF.msg='';if(open==='cloud'||open==='save')redraw();return true}
+ if(r.status===409&&r.data&&r.data.error==='conflict'){
+  /* 다른 기기·탭이 먼저 저장함 → 덮어쓰지 않고 사용자 선택을 받는다 */
+  CF.remote=r.data.save||null;CF.remoteAt=r.data.updatedAt||0;CF.remoteRev=r.data.rev||'';CF.needChoose=true;CF.asked=false;CF.msg=r.data.message||'다른 기기에서 먼저 저장했어요.';
+  log(CF.msg,'#ff8a75');if(!open||open==='cloud'||open==='save')show('conflict');else if(open==='conflict')redraw();return false;
+ }
+ if(r.status===401){cfDropToken();CF.msg='로그인이 만료됐어요. 다시 로그인해 주세요.';log(CF.msg,'#ff8a75')}
+ else CF.msg=r.data.message||'클라우드 저장 실패 — 잠시 뒤 다시 시도합니다.';
+ if(open==='cloud'||open==='save')redraw();
+ return false;
 }
-async function cloudSave(){
- if(CL.busy||!S||CL.state!=='ready')return false;CL.busy=true;let ok=false;
- try{
-  const snap=await CL.ref.get(),r=snap.exists?snap.data():null;
-  if(r&&r.dev!==DEV&&r.at>CL.seen){CL.rec=r;CL.state='ask';CL.msg='다른 기기에서 저장한 기록이 있어 자동 저장을 멈췄습니다.';log(CL.msg,'#ff8a75')}
-  else{const rec=record();await CL.ref.set(rec);CL.rec=rec;CL.seen=rec.at;CL.msg='';ok=true}
- }catch(e){CL.msg='서버 저장에 실패했습니다. 잠시 뒤 다시 시도합니다.'}
- CL.busy=false;redraw();return ok;
+function cfTouch(){
+ if(CF.state!=='in'||!CF.ready||!S||CF.needChoose)return;
+ if(cfSig()===CF.lastSig)return;
+ clearTimeout(CF.tmr);CF.tmr=setTimeout(()=>cfPush(false),4000);
+}
+function cfTick(){if(CF.state==='in'&&CF.ready&&!CF.needChoose)cfPush(false)}
+async function cfLogout(){
+ if(CF.state==='in'){if(S)await cfPush(true);await cfCall('POST','/logout')}
+ cfDropToken();CF.msg='로그아웃했습니다. 이 기기의 휴대폰 저장은 그대로 남습니다.';CF.needChoose=false;
+ if(open)redraw();
+}
+async function cfAuth(kind){
+ if(CF.busy)return;
+ const u=($('cfUser')?.value||'').trim().toLowerCase(),pw=$('cfPass')?.value||'';
+ CF.draftU=u;
+ if(u.length<3){CF.msg='아이디는 3자 이상(영문·숫자·_)으로 입력해 주세요.';redraw();return}
+ if(pw.length<4){CF.msg='비밀번호는 4자 이상 입력해 주세요.';redraw();return}
+ CF.busy=true;CF.msg=kind==='signup'?'회원가입 중…':'로그인 중…';redraw();
+ const r=await cfCall('POST',kind==='signup'?'/signup':'/login',{username:u,password:pw});
+ CF.busy=false;
+ if(r.status===200&&r.data.ok){
+  cfSaveToken(r.data.token,r.data.username);CF.ready=false;CF.remote=r.data.save||null;CF.remoteAt=r.data.updatedAt||0;CF.remoteRev=r.data.rev||'';CF.rev=r.data.rev||'';CF.lastSig='';CF.lastPushAt=0;CF.msg=kind==='signup'?'회원가입 완료!':'로그인 완료!';CF.draftU='';
+  await cfReconcile();
+ }else{
+  CF.msg=r.data.message||(r.status===0?'클라우드에 연결하지 못했어요. 잠시 뒤 다시 시도합니다.':'로그인하지 못했어요.');
+ }
+ if(open==='cloud')redraw();
 }
 function swapTo(d,from){
  if(!d)return false;S=d;calcBon();tickDaily();setAuto(false);S.hp=maxHp();enter(S.zone);close();log(`${from}에서 이어서 시작합니다.`,'#ffd36b');return true;
@@ -1774,21 +1868,21 @@ let armed='';
 /* 덮어쓰는 동작은 두 번 눌러야 실행 */
 function sure(a,el){if(armed===a){armed='';return true}armed=a;el.textContent='한 번 더 누르면 실행합니다';return false}
 async function saveAction(a,el){
- if(a==='cnow'){if(!S||!CL.ref)return;if(CL.state==='retry')await reconcile();
-  if(CL.state==='ask'){if(!sure(a,el))return;CL.state='ready';CL.seen=Date.now()}
-  const ok=await cloudSave();smsg(ok?'서버에 저장했습니다.':CL.msg||'저장하지 못했습니다.')}
- else if(a==='cload'){if(!CL.rec||!sure(a,el))return;const snap=await CL.ref.get().catch(()=>null),r=snap?.exists?snap.data():null;if(!r){smsg('서버 기록을 읽지 못했습니다.');return}
-  if(swapTo(parseRec(r),'서버 저장')){CL.rec=r;CL.seen=r.at;CL.state='ready'}else smsg('서버 기록이 손상되었습니다.')}
- else if(a==='ksave'){if(!S||!CL.keep||(CL.keepRec&&!sure(a,el)))return;try{const rec=record();await CL.keep.set(rec);CL.keepRec=rec;redraw();smsg('보관 칸에 저장했습니다.')}catch(e){smsg('저장하지 못했습니다.')}}
- else if(a==='kload'){if(!CL.keepRec||!sure(a,el))return;if(swapTo(parseRec(CL.keepRec),'보관 칸'))CL.state=CL.rec?'ask':CL.state}
- else if(a==='fsave'){if(!S||!CL.dl)return;try{await CL.dl.save({filename:`forest-save-Lv${S.lv}.txt`,data:new Blob([encode()],{type:'text/plain'})});smsg('저장 파일을 만들었습니다. 휴대폰의 파일 앱에서 확인하세요.')}catch(e){smsg('파일 저장이 취소되었거나 지원되지 않습니다.')}}
+ if(a==='cfnow'){const ok=await cfPush(true);smsg(ok?'클라우드에 저장했습니다.':(CF.msg||'저장하지 못했습니다.'));if(open==='cloud')redraw()}
+ else if(a==='cfremote'){if(!CF.remote||!sure(a,el))return;cfAdopt()}
+ else if(a==='cflocal'){if(!S||!sure(a,el))return;CF.needChoose=false;CF.asked=false;CF.rev=CF.remoteRev||'';const ok=await cfPush(true);smsg(ok?'이 기기의 기록을 클라우드에 올렸습니다.':(CF.msg||'올리지 못했습니다.'));if(ok&&open==='conflict')close();else if(open)redraw()}
+ else if(a==='cfpull'){if(!sure(a,el))return;const ok=await cfLoadRemote();if(!ok){smsg(CF.msg||'클라우드 기록을 읽지 못했습니다.');return}if(!CF.remote){smsg('클라우드에 저장된 기록이 없습니다.');return}cfAdopt()}
+ else if(a==='cflogout'){await cfLogout()}
+ else if(a==='cflogin'){await cfAuth('login')}
+ else if(a==='cfsignup'){await cfAuth('signup')}
 }
-function close(){armed='';open='';paused=false;$('sheet').style.display='none';document.body.classList.remove('title');for(const id of ['mm','buffs','qs','joy','bAtk','bSkill','guide']){const el=$(id);if(el)el.style.visibility=''}save()}
+function close(){armed='';open='';paused=false;$('sheet').style.display='none';document.body.classList.remove('title');for(const id of ['mm','buffs','qs','joy','bAtk','bSkill','guide']){const el=$(id);if(el)el.style.visibility=''}save();if(!S)show('start')}
+$('box').addEventListener('input',e=>{if(e.target.id==='cfUser')CF.draftU=e.target.value});
 $('box').onclick=e=>{
  const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;const p=a.split(':'),sy=$('box').scrollTop;
  if(a==='close')close();
  else if(p[0]==='char')switchTo(p[1]);
- else if(p[0]==='cls'){S=fresh(p[1]);S.hp=maxHp();enter(4);close();log('사냥터 버튼을 눌러 출발하세요.');if(CL.rec){CL.state='ask';log('서버에 이전 캐릭터가 있어 서버 자동 저장은 꺼 두었습니다.','#ff8a75')}}
+ else if(p[0]==='cls'){S=fresh(p[1]);S.hp=maxHp();enter(4);close();log('사냥터 버튼을 눌러 출발하세요.')}
  else if(p[0]==='go'){setAuto(false);enter(+p[1]);close()}
  else if(p[0]==='buy'){if(p[1]==='doll'&&S.doll>=1)return;if(S.gold>=+p[2]){S.gold-=+p[2];S[p[1]]+=+p[3];save();if(p[1]==='doll')play('good');const y=sy;show('shop');$('box').scrollTop=y;hud()}}
  else if(p[0]==='up'){
@@ -1805,9 +1899,10 @@ $('box').onclick=e=>{
  else if(p[0]==='tab')show('bag',{tab:p[1]});
  else if(a==='drink'){potCd=0;const was=paused;paused=false;drink();paused=was;show('bag')}
  else if(a==='savemenu')show('save');
- else if(['cnow','cload','ksave','kload','fsave'].includes(a))saveAction(a,e.target.closest('button'));
+ else if(a==='cloud')show('cloud');
+ else if(['cfnow','cfpull','cfremote','cflocal','cflogout','cflogin','cfsignup'].includes(a))saveAction(a,e.target.closest('button'));
  else if(a==='copy'){const t=$('code');t.select();navigator.clipboard?.writeText(t.value).then(()=>{$('smsg').textContent='복사했습니다. 메모장이나 나에게 보내기에 붙여 두세요.'},()=>{$('smsg').textContent='복사가 안 됩니다. 코드를 길게 눌러 직접 복사하세요.'})}
- else if(a==='restore'){const d=decode($('paste').value);if(!d){$('smsg').textContent='코드가 올바르지 않습니다. 전체를 다시 붙여 넣으세요.';return}S=d;setAuto(false);S.hp=maxHp();enter(S.zone);close();log('저장 코드로 이어서 시작합니다.','#ffd36b');if(CL.rec)CL.state='ask'}
+ else if(a==='restore'){const d=decode($('paste').value);if(!d){$('smsg').textContent='코드가 올바르지 않습니다. 전체를 다시 붙여 넣으세요.';return}S=d;setAuto(false);S.hp=maxHp();enter(S.zone);close();log('저장 코드로 이어서 시작합니다.','#ffd36b');if(CF.state==='in'){CF.needChoose=false;cfPush(true)}}
  else if(a==='autosell'){S.sell=(S.sell+1)%3;save();show('bag')}
  else if(a==='sellnow'){const list=S.inv.filter(junk),sum=list.reduce((n,i)=>n+price(i),0);if(!list.length)return;S.inv=S.inv.filter(i=>!list.includes(i));S.gold+=sum;play('coin');save();show('bag',`${list.length}개를 팔아 ${sum} 골드를 받았습니다.`);hud()}
  else if(a==='mdrink'){mpCd=0;const was=paused;paused=false;sip();paused=was;show('bag')}
@@ -1835,7 +1930,7 @@ $('box').onclick=e=>{
  else if(a==='autoeq'){S.autoEq=!S.autoEq;save();show('bag')}
  else if(p[0]==='eq'||p[0]==='sell'){const it=S.inv.find(i=>i.id===+p[1]);if(!it)return;const y=$('box').scrollTop;if(p[0]==='eq'){equip(it);play('good')}else{S.inv.splice(S.inv.indexOf(it),1);S.gold+=price(it);play('coin')}save();show('bag');hud();$('box').scrollTop=y}
  else if(a==='reset')show('reset');
- else if(a==='wipe'){try{localStorage.removeItem(KEY)}catch(e){}S=null;setAuto(false);if(CL.rec)CL.state='ask';show('start')}
+ else if(a==='wipe'){try{localStorage.removeItem(KEY)}catch(e){}S=null;setAuto(false);if(CF.state==='in'){CF.needChoose=false;CF.lastSig='';CF.rev='';CF.remoteRev='';cfCall('DELETE','/save')}CF.remote=null;CF.remoteAt=0;show('start')}
 };
 function sndLabel(){$('bSfx').textContent='효과음 '+(opt.sfx?'켬':'끔');$('bBgm').textContent='음악 '+(opt.bgm?'켬':'끔')}
 function toggle(k){opt[k]=!opt[k];audio();volumes();sndLabel();try{localStorage.setItem(SKEY,JSON.stringify(opt))}catch(e){}}
@@ -1876,9 +1971,9 @@ function loop(ts){
    const n=logs.length;logs.forEach(l=>l.t-=dt);logs=logs.filter(l=>l.t>0);if(n!==logs.length)drawLog();
    qT+=dt;if(qT>.4){qT=0;tick()}
    saveT+=dt;if(saveT>3){saveT=0;save()}
-   cloudT+=dt;if(cloudT>60){cloudT=0;if(CL.state==='retry')reconcile();else cloudSave()}
+   cloudT+=dt;if(cloudT>CF_EVERY){cloudT=0;cfTick()}
   }
-  render(ts/1000);hud();if(CL.state==='ask'&&!CL.asked&&!open){CL.asked=true;show('conflict')}if(open==='bag'||open==='chars')doll(ts/1000);if(forge)drawForge(dt);
+  render(ts/1000);hud();if(CF.needChoose&&!CF.asked&&!open){CF.asked=true;show('conflict')}if(open==='bag'||open==='chars')doll(ts/1000);if(forge)drawForge(dt);
   if((open==='bag'||open==='shop'||open==='adv')&&sig!==menuSig()){const y=$('box').scrollTop;show(open,menuArg);$('box').scrollTop=y}
  }
  else if(vw>0)renderTitle(ts/1000);
@@ -1886,7 +1981,7 @@ function loop(ts){
 }
 function start(data){
  S=(data&&data.S)||load();
- if(S){CL.boot=S.at||0;S.cid??=newId();S.inv??=[];S.autoEq??=true;S.seq??=0;S.bl??=0;S.mpot??=5;S.sell??=0;S.eq??={w:S.eqW,a:S.eqA};for(const k of ['hm','gl','bt','rg','nk','sx','tH','tB','tP','poly','doll'])S[k]??=0;S.hst??=3;S.brv??=3;S.buff??=true;S.crowd??=1;S.inv.forEach(i=>i.aff??=roll(i.tier,i.rar));
+ if(S){S.cid??=newId();S.inv??=[];S.autoEq??=true;S.seq??=0;S.bl??=0;S.mpot??=5;S.sell??=0;S.eq??={w:S.eqW,a:S.eqA};for(const k of ['hm','gl','bt','rg','nk','sx','tH','tB','tP','poly','doll'])S[k]??=0;S.hst??=3;S.brv??=3;S.buff??=true;S.crowd??=1;S.inv.forEach(i=>i.aff??=roll(i.tier,i.rar));
   S.sp??={str:0,vit:0,agi:0,luk:0};for(const k of ['str','vit','agi','luk'])S.sp[k]??=0;
   S.dex??={};S.col??={};S.k??={};for(const k of ['kill','boss','enh','sm','eq','skill','poly','leg'])S.k[k]??=0;
   S.qw??=0;S.ach??={};S.vz??=0;S.tb??=0;S.dq??=null;S.skl??=0;S.inv.forEach(i=>i.smelt??=0);if(S.zone===TZI)S.zone=4;
@@ -2026,7 +2121,7 @@ function towerClear(){
  if(n%10===0){S.sw+=2;S.sa+=2;ex+=' · 강화 주문서 +4'}
  play('level');log(`시련의 탑 ${n}층 돌파! +${gd.toLocaleString()} 골드${ex}`,'#c78bff');banner('시련의 탑',`${n}층 돌파`,'lv');
  while(S.exp>=need()){S.exp-=need();S.lv++;S.hp=maxHp();S.mp=maxMp();log(`레벨 ${S.lv} 달성!`,'#ffd36b')}
- tow.floor=n+1;towerWave(tow.floor%5===0);save();
+ tow.floor=n+1;towerWave(tow.floor%5===0);save();cfPush(true);
 }
 function guideText(){
  if(!S)return'';
@@ -2041,8 +2136,8 @@ function guideText(){
 }
 window.claude?.hot?.snapshot?.(()=>({S}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
-addEventListener('pagehide',save);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cloudSave()}});
+addEventListener('pagehide',()=>{save();cfPush(true,true)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){save();cfPush(true,true)}});
 </script>
 </body>
 </html>
