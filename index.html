@@ -1775,6 +1775,13 @@ function show(name,arg){
    +'<h2 style="font-size:17px;margin-top:10px">기술 연마 '+S.skl+' / '+skMax()+'</h2>'
    +`<div class="item sp"><b>${C().skill}<small>기술 피해 +${S.skl*10}% · 쿨타임 ${Math.max(1.5,3-S.skl*.1).toFixed(1)}초 · 5레벨마다 1포인트</small></b><small>${S.skl}</small><button class="pm" data-a="skup" ${S.skl>=skMax()?'disabled':''}>+</button></div>`
    +'<h2 style="font-size:17px;margin-top:10px">캐릭터 바꾸기</h2><p>캐릭터마다 레벨·장비·골드가 따로 저장됩니다.</p>'+Object.keys(CLS).map(k=>{const c=k===S.cls?S:S.others?.[k];return `<button class="wide${k===S.cls?' on':''}" data-a="char:${k}">${CLS[k].name} · ${c?'Lv.'+c.lv:'새로 시작'}${k===S.cls?' (지금)':''}</button>`}).join('');
+ }else if(name==='risk'){
+  const t=arg.type,it=worn(t),o=SLOT[t],n=lvOf(t),ch=Math.min(100,rate(t,n)+sigSum('enh')+(arg.bless?20:0)),bs=baseItem(it),gd=(S.guard||0)>0;
+  h=`<h2 style="color:#ff8a7a">⚠ 위험 강화</h2>`
+   +`<p>${itName(it)||o.label} → <b style="color:#ffd36b">+${n+1}</b></p>`
+   +`<div class="item" style="border-color:#c2483f"><div style="flex:1"><b>성공 ${ch}%${arg.bless?' · ✨빛나는':''}</b><small style="color:#ff8a7a">${bs?'기본템이라 실패해도 사라지지 않습니다 (1단계 하락)':gd?`수호 주문서가 대신 탑니다 (보유 ${S.guard}장 · 이번에 1장 소모)`:'실패하면 장비가 사라집니다 (파편 2~4 지급)'}</small></div></div>`
+   +`<p style="margin-top:8px">파괴 구간은 +${DZ[t]}부터입니다. 이 결정은 되돌릴 수 없습니다.</p>`
+   +`<button class="wide" data-a="up:${t}:r${arg.bless?':b':''}:c" style="border-color:#c2483f;color:#ff9a8a;min-height:52px">계속 (파괴 감수)</button>`;
  }else if(name==='idf'){
   const it=S.inv.find(i=>i.id===+arg);
   if(!it)h='<h2>감정</h2><p>감정할 장비가 없습니다.</p>';
@@ -1821,7 +1828,7 @@ function show(name,arg){
  if(name!=='start')h+=`<button class="wide" data-a="close">${name==='reset'?'취소':name==='conflict'?'나중에 정하기':name==='cloud'&&!S?'돌아가기':'게임으로 돌아가기'}</button>`;
  b.innerHTML=h;icons();
  const hide=name==='start';for(const id of ['mm','buffs','qs','joy','bAtk','bSkill','guide']){const el=$(id);if(el)el.style.visibility=hide?'hidden':''}
- const file=$('file');if(file)file.onchange=async()=>{const t=await file.files[0]?.text().catch(()=>null);if(!swapTo(t&&decode(t),'저장 파일'))smsg('저장 파일이 올바르지 않습니다.');else if(CF.state==='in'){CF.needChoose=false;cfPush(true)}};const T6={start:'검은숲 원정',bag:'가방·강화',shop:'상점',map:'사냥터',save:'저장·이어하기',cloud:'☁️ 클라우드',conflict:'기록 선택',chars:'캐릭터',adv:'모험',idf:'전설 감정',reset:'처음부터 다시',dead:'쓰러졌습니다'};
+ const file=$('file');if(file)file.onchange=async()=>{const t=await file.files[0]?.text().catch(()=>null);if(!swapTo(t&&decode(t),'저장 파일'))smsg('저장 파일이 올바르지 않습니다.');else if(CF.state==='in'){CF.needChoose=false;cfPush(true)}};const T6={start:'검은숲 원정',bag:'가방·강화',shop:'상점',map:'사냥터',save:'저장·이어하기',cloud:'☁️ 클라우드',conflict:'기록 선택',chars:'캐릭터',adv:'모험',idf:'전설 감정',risk:'위험 강화',reset:'처음부터 다시',dead:'쓰러졌습니다'};
  $('accT').textContent=name==='bag'?`가방 · 무기 +${lvOf('w')} · 갑옷 +${lvOf('a')}${auto?' · AI':''}`:(T6[name]||'메뉴');
  b.classList.remove('min');$('accB').textContent='▾';$('idcard').classList.remove('on');
  $('sheet').style.display='flex';b.scrollTop=0;
@@ -2059,11 +2066,12 @@ $('box').onclick=e=>{
  else if(p[0]==='go'){setAuto(false);enter(+p[1]);close()}
  else if(p[0]==='buy'){if(p[1]==='doll'&&S.doll>=1)return;if(S.gold>=+p[2]){S.gold-=+p[2];S[p[1]]+=+p[3];save();if(p[1]==='doll')play('good');const y=sy;show('shop');$('box').scrollTop=y;hud()}}
  else if(p[0]==='up'){
-  const type=p[1],o=SLOT[type],sc=o.sc,it=worn(type),risk=p.includes('r'),bless=p.includes('b');
+  const type=p[1],o=SLOT[type],sc=o.sc,it=worn(type),risk=p.includes('r'),bless=p.includes('b'),cfm=p.includes('c');
   if(forge)return;
   if(S[sc]<1||(type!=='w'&&type!=='a'&&!it))return;
   const from=lvOf(type),sf=SAFE[type],dz=from+1>=DZ[type];
   if(dz!==risk)return;                                  /* 파괴 구간은 ⚠버튼으로만 */
+  if(risk&&!cfm){show('risk',{type,bless});return}       /* 파괴 전 명확한 경고·확인 */
   S[sc]--;if(S.k)S.k.enh++;growDone();
   if(bless){if(S.bl<1){S[sc]++;return}S.bl--}
   const chance=Math.min(100,rate(type,from)+(bless?20:0)+sigSum('enh'));
