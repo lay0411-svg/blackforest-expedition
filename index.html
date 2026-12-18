@@ -285,8 +285,9 @@ body.title #hud,body.title #ctrl,body.title #zone,body.title #log,body.title #sn
 #acc{display:none;width:100%;max-width:520px;align-items:center;justify-content:space-between;gap:8px;padding:7px 16px;background:var(--ink);border-top:2px solid var(--brass);border-radius:14px 14px 0 0;color:var(--brass);font:600 12px var(--body);cursor:pointer}
 #sheet[style*="flex"] #acc{display:flex}
 #acc b{font-size:15px;color:var(--brand)}
-#box.min{max-height:84px;overflow:hidden}
+#box.min{max-height:0;padding-top:0;padding-bottom:0;border-top:0;overflow:hidden}
 #banner.fail b{color:#ff8a7a;text-shadow:0 0 14px rgba(220,60,40,.6)}
+#forge[data-r=dead]{background:radial-gradient(circle at 50% 42%,rgba(74,10,6,.84),rgba(4,3,2,.95))}
 #forge[data-r=dead] #fmsg{color:#ff6a5a;text-shadow:0 0 14px rgba(220,40,30,.7)}
 </style>
 <script>
@@ -1821,7 +1822,8 @@ function show(name,arg){
  b.innerHTML=h;icons();
  const hide=name==='start';for(const id of ['mm','buffs','qs','joy','bAtk','bSkill','guide']){const el=$(id);if(el)el.style.visibility=hide?'hidden':''}
  const file=$('file');if(file)file.onchange=async()=>{const t=await file.files[0]?.text().catch(()=>null);if(!swapTo(t&&decode(t),'저장 파일'))smsg('저장 파일이 올바르지 않습니다.');else if(CF.state==='in'){CF.needChoose=false;cfPush(true)}};const T6={start:'검은숲 원정',bag:'가방·강화',shop:'상점',map:'사냥터',save:'저장·이어하기',cloud:'☁️ 클라우드',conflict:'기록 선택',chars:'캐릭터',adv:'모험',idf:'전설 감정',reset:'처음부터 다시',dead:'쓰러졌습니다'};
- $('accT').textContent=T6[name]||'메뉴';b.classList.remove('min');$('accB').textContent='▾';$('idcard').classList.remove('on');
+ $('accT').textContent=name==='bag'?`가방 · 무기 +${lvOf('w')} · 갑옷 +${lvOf('a')}${auto?' · AI':''}`:(T6[name]||'메뉴');
+ b.classList.remove('min');$('accB').textContent='▾';$('idcard').classList.remove('on');
  $('sheet').style.display='flex';b.scrollTop=0;
 }
 let menuArg,sig='';
