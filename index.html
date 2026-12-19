@@ -454,6 +454,11 @@ const TZI=13,tow={on:false,floor:1};
 /* v7b: 고레벨·저속 대형 몬스터 사냥터 (기존 12곳 이후) */
 ZONES.push({name:'거인의 협곡',lv:65,bg:'#4d463a',dot:'#6b6250',mobs:[['바위 골렘','rockgolem','#7a705c',26000,560,18500,3200],['철갑 거인','irongiant','#6d7480',32000,620,21000,3600]],boss:'고대의 거상'});
 ZONES.push({name:'고대 골렘 폐허',lv:80,bg:'#3b3648',dot:'#5a5070',mobs:[['고대 수호자','guardian','#9a8c5e',50000,800,31000,5200],['용암 비스트','lavabeast','#8a3a22',58000,880,35000,6000]],boss:'태고의 수호신'});
+/* v10a: 세이브 상한 — 한 곳에서 관리. Worker LIMITS와 같은 값을 유지한다 */
+const BAG_MIN=50,BAG_MAX=100,BAG_STEP=10,VZ_MAX=0x7fffffff;
+const maxZone=()=>ZONES.length-1;                 /* 지역이 늘면 자동으로 따라감 (거인의 협곡 14·고대 골렘 폐허 15·미궁 16…) */
+const maxTier=()=>Math.min(9,GEAR.armor.length-1); /* 이름 목록이 10개가 되면 자동으로 9까지 열림 (v9에서는 7) */
+const bagCap=()=>Math.max(BAG_MIN,Math.min(BAG_MAX,(S&&S.bagCap)|0||BAG_MIN));
 /* ===== v4: 리니지풍 지역 팔레트 [바닥,보조,타일선,하이라이트,포인트,광원] ===== */
 const PAL=[
  ['#3f5936','#2f4528','#24331e','#6f964e','#d8c88a','#ffd480'],
@@ -522,7 +527,7 @@ let uFrame=0;
 let S=null,P={ph:0,v:0,back:false,swing:0,spin:0,moving:false,x:450,y:450,cd:0,tx:null,ty:null,target:null,face:1},mobs=[],fx=[],logs=[],auto=false,paused=true,kills=0,bossUp=false,skillCd=0,potCd=0,mpCd=0,spawnT=0,saveT=0,open='',dollCd=0,hitStop=0,buffHtml='',qT=0,BON={atk:0,def:0,hp:0,gold:0},advTab='quest';
 
 const newId=()=>Math.random().toString(36).slice(2,12);
-const fresh=c=>({cid:newId(),at:0,cls:c,lv:1,exp:0,gold:100,hp:0,mp:40,pot:10,mpot:5,sell:0,sw:0,sa:0,wp:0,ar:0,zone:0,bl:0,inv:[],eq:{},hm:0,gl:0,bt:0,rg:0,nk:0,sx:0,hst:3,brv:3,tH:0,tB:0,buff:true,crowd:1,autoEq:true,seq:0,poly:0,tP:0,doll:0,skl:0,sp:{str:0,vit:0,agi:0,luk:0},dex:{},col:{},k:{kill:0,boss:0,enh:0,sm:0,eq:0,skill:0,poly:0,leg:0},qw:0,ach:{},vz:0,tb:0,dq:null,frag:0,guard:0,ai:{roam:1,enhCap:0,pot:30,keep:1},v6:1,bk:0});
+const fresh=c=>({cid:newId(),at:0,cls:c,lv:1,exp:0,gold:100,hp:0,mp:40,pot:10,mpot:5,sell:0,sw:0,sa:0,wp:0,ar:0,zone:0,bl:0,inv:[],eq:{},hm:0,gl:0,bt:0,rg:0,nk:0,sx:0,hst:3,brv:3,tH:0,tB:0,buff:true,crowd:1,autoEq:true,seq:0,poly:0,tP:0,doll:0,bagCap:50,skl:0,sp:{str:0,vit:0,agi:0,luk:0},dex:{},col:{},k:{kill:0,boss:0,enh:0,sm:0,eq:0,skill:0,poly:0,leg:0},qw:0,ach:{},vz:0,tb:0,dq:null,frag:0,guard:0,ai:{roam:1,enhCap:0,pot:30,keep:1},v6:1,bk:0});
 const C=()=>CLS[S.cls];
 const maxHp=()=>Math.round((C().hp+(S.lv-1)*20+S.ar*16+S.hm*10+S.nk*8+total('hp')+affSum('hp')+S.sp.vit*25+BON.hp)*(1+sigSum('hp')/100));
 const maxMp=()=>40+(S.lv-1)*5+affSum('mp');
@@ -856,7 +861,7 @@ const BASE={w:[6,13,24,40,62,90],a:[3,7,12,20,31,45],h:[2,3,5,8,13,19],g:[2,4,7,
 Object.assign(GEAR,{h:['가죽 두건','늑대 투구','묘지기의 철가면','화산 뿔투구','서리 면갑','심연 투구'],g:['가죽 장갑','늑대발톱 장갑','흑철 손갑옷','용암 손갑옷','서리손 장갑','심연 손아귀'],b:['낡은 가죽신','늑대털 장화','흑철 각반','화산재 장화','설원 장화','그림자 장화'],r:['고블린 구리반지','송곳니 반지','망자의 은반지','홍옥 반지','빙정 반지','심연의 인장'],n:['뼛조각 목걸이','달늑대 목걸이','묘지 은목걸이','용암석 목걸이','눈꽃 목걸이','심연의 눈 목걸이']});
 for(const [k,v] of Object.entries({knight:['사막 월도','천둥 성검'],archer:['모래바람 활','벼락 장궁'],mage:['태양 지팡이','천둥 홀'],armor:['태양 비늘갑옷','폭풍 성갑'],h:['사막 태양투구','벼락 관'],g:['전갈 장갑','뇌광 장갑'],b:['모래걸음 장화','질풍 장화'],r:['태양석 반지','천둥 반지'],n:['사막의 눈 목걸이','폭풍핵 목걸이']}))GEAR[k].push(...v);
 for(const [k,v] of Object.entries({w:[125,170],a:[62,85],h:[27,37],g:[33,45],b:[25,34],r:[42,58],n:[37,50]}))BASE[k].push(...v);
-const gearName=(type,tier,cls)=>type==='w'?GEAR[cls][tier]:type==='a'?GEAR.armor[tier]:GEAR[type][tier];
+const gearName=(type,tier,cls)=>{const L=type==='w'?GEAR[cls]:type==='a'?GEAR.armor:GEAR[type];return L[Math.min(tier,L.length-1)]};
 function st(i){const v=Math.round(i.val*(1+.06*(i.smelt||0))),o={atk:0,def:0,hp:0,spd:0};
  if(i.type==='w')o.atk=v;else if(i.type==='a'){o.def=v;o.hp=v*4}else if(i.type==='h'){o.def=v;o.hp=v*3}else if(i.type==='g'){o.atk=v;o.def=Math.round(v/2)}
  else if(i.type==='b'){o.def=v;o.spd=4+i.tier*2}else if(i.type==='r'){o.atk=v;o.def=Math.round(v*.6)}else{o.atk=v;o.def=Math.round(v*.8);o.hp=v*3}
@@ -894,7 +899,7 @@ function loot(type,tier,x,y){
  S.inv.push(it);const better=S.autoEq&&score(it)>score(worn(type));if(better)equip(it);
  log(`[${RAR[it.rar][0]}] ${itName(it)} 획득${better?' · 자동 착용':''} (${(it.aff||[]).map(affText).join(', ')})`,RAR[it.rar][2]);
  if(it.rar===2&&!it.idf)idCard(it);
- if(S.inv.length>50){const low=S.inv.filter(i=>!isOn(i)&&i!==it).sort((a,b)=>price(a)-price(b))[0];if(low){S.inv.splice(S.inv.indexOf(low),1);S.gold+=price(low);log(`가방이 가득 차 ${low.name}을(를) 팔았습니다.`)}}
+ if(S.inv.length>bagCap()){const low=S.inv.filter(i=>!isOn(i)&&i!==it).sort((a,b)=>price(a)-price(b))[0];if(low){S.inv.splice(S.inv.indexOf(low),1);S.gold+=price(low);log(`가방이 가득 차 ${low.name}을(를) 팔았습니다.`)}}
  if(typeof cfPush==='function')cfPush(true); /* v9: 장비 획득 즉시 서버 저장 */
 }
 function play(k){if(!AC||!opt.sfx||AC.state!=='running'||!SFX[k])return;const t=AC.currentTime;if(t-(lastPlay[k]??-1)<({die:.13,coin:.16,hit:.06,hurt:.12,thunder:.25,boom:.25,step:.1,swing:.09,arrow:.09,drink:.14,good:.2,bad:.2,level:.4,boss:.5,scroll:.3,magic:.09,crit:.09,spin:.2,magic2:.2,skillhit:.08,guard:.1}[k]||.045))return;lastPlay[k]=t;try{SFX[k]()}catch(e){}}
@@ -2183,7 +2188,7 @@ function itSlot(it){
 }
 function bagGridHtml(list){
  const N=Math.max(30,Math.ceil(list.length/5)*5);
- let h='<div class="gridTitle">전리품 · 장비 격자 ('+list.length+'/50)</div><div class="grid">';
+ let h='<div class="gridTitle">전리품 · 장비 격자 ('+list.length+'/'+bagCap()+')</div><div class="grid">';
  for(let i=0;i<N;i++)h+=itSlot(list[i]);
  h+='</div>';
  const sel=list.find(x=>x.id===bagSel);
@@ -2376,7 +2381,7 @@ function clean(d,nested){try{
  if(!CLS[d.cls])return null;
  const n=(v,max)=>Math.max(0,Math.min(max||1e9,Math.floor(Number(v)||0)));
  const o=fresh(d.cls);for(const k of ['exp','gold','pot','sw','sa','bl','seq','mp'])o[k]=n(d[k]);
- o.lv=Math.max(1,n(d.lv,999));o.wp=n(d.wp,99);o.ar=n(d.ar,99);o.zone=n(d.zone,12);o.mpot=n(d.mpot);o.sell=n(d.sell,2);o.autoEq=d.autoEq!==false;
+ o.lv=Math.max(1,n(d.lv,999));o.wp=n(d.wp,99);o.ar=n(d.ar,99);o.zone=n(d.zone,maxZone());o.mpot=n(d.mpot);o.sell=n(d.sell,2);o.autoEq=d.autoEq!==false;
  for(const k of ['hm','gl','bt','rg','nk','sx'])o[k]=n(d[k],999);o.hst=n(d.hst??3);o.brv=n(d.brv??3);o.tH=n(d.tH,60);o.tB=n(d.tB,60);o.buff=d.buff!==false;o.cid=String(d.cid||'').replace(/\W/g,'').slice(0,24)||o.cid;o.at=n(d.at,1e14);o.crowd=n(d.crowd??1,2);o.doll=n(d.doll,1);o.poly=n(d.poly,999);o.tP=n(d.tP,60);
  /* v3 필드: 없으면 기본값으로 안전하게 채움 */
  o.sp={str:n(d.sp?.str,9999),vit:n(d.sp?.vit,9999),agi:n(d.sp?.agi,9999),luk:n(d.sp?.luk,9999)};
@@ -2385,15 +2390,21 @@ function clean(d,nested){try{
  o.k={};for(const k of ['kill','boss','enh','sm','eq','skill','poly','leg'])o.k[k]=n(d.k?.[k],1e9);
  o.qw=n(d.qw,999);o.ach={};for(const k in d.ach||{})if(d.ach[k])o.ach[String(k).slice(0,24)]=1;
  o.skl=n(d.skl,12);
- o.vz=n(d.vz,8191);o.tb=n(d.tb,9999);o.dq=null;
- if(d.dq&&typeof d.dq==='object'&&Array.isArray(d.dq.q)){const q=d.dq.q.filter(x=>x&&typeof x.id==='string').slice(0,3).map(x=>({id:String(x.id).slice(0,8),z:n(x.z,12),goal:Math.max(1,n(x.goal,999)),cur:n(x.cur,999),done:x.done?1:0,r:x.r&&typeof x.r==='object'?x.r:{}}));
+ o.vz=n(d.vz,VZ_MAX);o.tb=n(d.tb,9999);o.dq=null;
+ if(d.dq&&typeof d.dq==='object'&&Array.isArray(d.dq.q)){const q=d.dq.q.filter(x=>x&&typeof x.id==='string').slice(0,3).map(x=>({id:String(x.id).slice(0,8),z:n(x.z,maxZone()),goal:Math.max(1,n(x.goal,999)),cur:n(x.cur,999),done:x.done?1:0,r:x.r&&typeof x.r==='object'?x.r:{}}));
   if(q.length===3)o.dq={key:String(d.dq.key||'').slice(0,10),q,wb:n(d.dq.wb,999),wk:String(d.dq.wk||'').slice(0,10),wd:d.dq.wd?1:0,wdon:d.dq.wdon?1:0}}
- o.zone=n(d.zone,12);if(o.zone===TZI)o.zone=4;
+ o.zone=n(d.zone,maxZone());if(o.zone===TZI||!ZONES[o.zone])o.zone=4;
  o.frag=n(d.frag,9999);o.guard=n(d.guard,99);
  const dai=d.ai||{};o.ai={roam:dai.roam===0?0:1,enhCap:n(dai.enhCap,2),pot:[10,30,50].includes(+dai.pot)?+dai.pot:30,keep:n(dai.keep,2)};
  o.v6=1;
- const legacyLv=Array.isArray(d.inv)?d.inv.map(i=>i&&i.lv==null):[];
- o.inv=(Array.isArray(d.inv)?d.inv:[]).slice(0,50).map((i,k)=>{const type=Object.hasOwn(SLOT,i.type)?i.type:'w',tier=n(i.tier,7),rar=n(i.rar,2);
+ o.bagCap=Math.max(BAG_MIN,Math.min(BAG_MAX,Math.round((n(d.bagCap)||BAG_MIN)/BAG_STEP)*BAG_STEP));
+ /* v10a: 깨진 칸(null) 제거 → 착용 중인 장비를 먼저 지킨 뒤 bagCap까지 자른다. 원래 순서는 유지 */
+ const eqIds=new Set(Object.values(d.eq||{w:d.eqW,a:d.eqA}).filter(v=>v!=null).map(v=>n(v)));
+ const src=(Array.isArray(d.inv)?d.inv:[]).filter(i=>i&&typeof i==='object');
+ const keep=new Set([...src.filter(i=>eqIds.has(n(i.id))),...src.filter(i=>!eqIds.has(n(i.id)))].slice(0,o.bagCap));
+ const inv0=src.filter(i=>keep.has(i));
+ const legacyLv=inv0.map(i=>i.lv==null);
+ o.inv=inv0.map((i,k)=>{const type=Object.hasOwn(SLOT,i.type)?i.type:'w',tier=n(i.tier,maxTier()),rar=n(i.rar,2);
   const sg=Array.isArray(i.sig)&&i.sig.length>=3&&SIG.some(s=>s[1]===i.sig[1])?[String(i.sig[0]).slice(0,12),i.sig[1],n(i.sig[2],99)]:null;
   return{id:n(i.id),type,tier,rar,val:n(i.val,999),name:gearName(type,tier,o.cls),base:gearName(type,tier,o.cls),smelt:n(i.smelt,5),
    lv:n(i.lv,99),pfx:(i.pfx>=0&&i.pfx<PFX.length)?n(i.pfx,PFX.length-1):-1,sig:sg,idf:sg&&i.idf?1:0,nm:String(i.nm||'').slice(0,10),sigU:i.sigU?1:0,
