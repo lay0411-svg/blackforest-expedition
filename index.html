@@ -1142,6 +1142,350 @@ function sndUnlock(){
 addEventListener('touchend',sndUnlock,true);addEventListener('click',sndUnlock,true);
 document.addEventListener('visibilitychange',()=>{const a=SND.ios.audio;if(document.hidden){try{a&&a.pause()}catch(e){}return}setTimeout(sndResume,60);try{a&&a.play().catch(()=>{})}catch(e){}});
 /*==/V20-SND==*/
+/*==V21-SND==*/
+/* v21 리니지풍 전투 음향: 사인 톤 제거(노이즈 타격) · 포르만트 목소리 엔진(아키타입 10 + 몹 45행) · OfflineAudioContext 프리렌더 캐시
+   · 프리렌더 16보이스(우선순위·스틸) · 몹 목소리 3개/같은 종 120ms · 처치(단말마→털썩→찰랑) · 플레이어 '윽' · 저HP 심장박동 · ?debug=sound 사운드보드
+   공개 이름 호환: hitSound(kind,crit,big,skill,boss) · SFX.* · sndVoice · sndMaster · SND · SFXMIX · HIT · SKL */
+/* 청감 튜닝 확장(기존 f b a s d e boss ui skill master 유지) */
+Object.assign(SFXMIX,{voice:1,pvoice:1,fall:1,coin:1,ding:1,thud:1,hb:1,phit:1});
+/* 프리렌더 보이스 상한 16(실시간 합성 SND.MAXV 12와 별도) */
+var V21={SR:22050,MAX:16,MOBV:3,KIND_GAP:.12,PL_GAP:.35,PL_EVERY:3,HB_HP:.3,HB_PERIOD:.9,
+ buf:new Map(),q:[],qk:new Set(),busy:0,v:[],zone:-1,booted:false,rr:0,cls:null,
+ hitN:{},hitNext:{},lastKind:{},plT:-9,plN:9,hpPrev:-1,hbNext:0,hbOn:false,voiceEnd:0,batch:[],bq:false,
+ stats:{played:0,dropped:0,stolen:0,rendered:0,released:0,renderMs:0,mobDrop:0,kindThr:0,plVoice:0,plSkip:0,hb:0,lastBatch:null,peakV:0}};
+/* ---------- 노이즈 원본(22.05kHz 2초) : 화이트 · 핑크 · 브라운 ---------- */
+var V21N=(()=>{const n=V21.SR*2,w=new Float32Array(n),p=new Float32Array(n),b=new Float32Array(n);let b0=0,b1=0,b2=0,b3=0,b4=0,b5=0,b6=0,l=0;
+ for(let i=0;i<n;i++){const x=Math.random()*2-1;w[i]=x;
+  b0=.99886*b0+x*.0555179;b1=.99332*b1+x*.0750759;b2=.969*b2+x*.153852;b3=.8665*b3+x*.3104856;b4=.55*b4+x*.5329522;b5=-.7616*b5-x*.016898;p[i]=(b0+b1+b2+b3+b4+b5+b6+x*.5362)*.11;b6=x*.115926;
+  l=(l+.02*x)/1.02;b[i]=l*3.4}
+ return{w,p,b}})();
+function _v21nb(c,k){c.__nb=c.__nb||{};if(c.__nb[k])return c.__nb[k];const src=V21N[k],bf=c.createBuffer(1,src.length,V21.SR);bf.getChannelData(0).set(src);return c.__nb[k]=bf}
+const _vr=(a,b)=>a+Math.random()*(b-a);
+/* 필터 노이즈 한 겹: o={b:'w'|'p'|'b',ty,f1,f2,q,t,att,dur,vol,shape} — 지수 감쇠 엔벨로프 */
+function _vn(c,out,o){const t=Math.max(0,o.t||0),s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();s.buffer=_v21nb(c,o.b||'w');
+ f.type=o.ty||'bandpass';f.Q.value=o.q??.7;f.frequency.setValueAtTime(o.f1,t);if(o.f2&&o.f2!==o.f1)f.frequency.exponentialRampToValueAtTime(Math.max(20,o.f2),t+o.dur);
+ const a=o.att??.002;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(o.vol,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+Math.max(a+.002,o.dur));
+ let n=f;if(o.shape){const w=c.createWaveShaper();w.curve=_v21curve(o.shape);f.connect(w);n=w}
+ s.connect(f);n.connect(g);g.connect(out);s.start(t,Math.random()*Math.max(0,1.9-o.dur));s.stop(t+o.dur+.03)}
+/* 금속·종 배음(사인 부분음은 비조화 금속 질감에만 사용) */
+function _vp(c,out,f,t,dur,vol,att){t=Math.max(0,t);const os=c.createOscillator(),g=c.createGain();os.type='sine';os.frequency.value=f;
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+(att||.002));g.gain.exponentialRampToValueAtTime(.0001,t+dur);os.connect(g);g.connect(out);os.start(t);os.stop(t+dur+.03)}
+const _v21cv={};function _v21curve(d){const k=Math.round(d*20);if(_v21cv[k])return _v21cv[k];const n=512,cv=new Float32Array(n),a=1+k/20*8;for(let i=0;i<n;i++){const x=i/(n/2)-1;cv[i]=Math.tanh(x*a)/Math.tanh(a)}return _v21cv[k]=cv}
+/* ---------- 재질별 타격음 (의견서 §4 표) : 스냅 → 바디 → 질감 → 저역(브라운 LP) ---------- */
+/* a={P:피치,C:컷오프,V:볼륨,D:딜레이(초),crit,big} */
+var V21HIT={
+ f(c,o,t,a){const{P,C,V,D}=a,L=a.crit?1.3:1;
+  _vn(c,o,{b:'w',ty:'highpass',f1:2500*C,q:.7,t,dur:.006,vol:.5*V*a.sn});
+  _vn(c,o,{b:'b',ty:'bandpass',f1:350*P*C,f2:260*P,q:.9,t:t+.001,dur:.09*L,vol:1.1*V});
+  _vn(c,o,{b:'w',ty:'bandpass',f1:1200*P*C,f2:800*P,q:1.5,t:t+.008+D,dur:.06*L,vol:.42*V});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:200*C,q:.7,t:t+.002,dur:.06*L,vol:.9*V})},
+ b(c,o,t,a){const{P,C,V,D}=a,L=a.crit?1.3:1;
+  _vn(c,o,{b:'w',ty:'highpass',f1:3000*C,t,dur:.005,vol:.55*V*a.sn});
+  _vn(c,o,{b:'p',ty:'bandpass',f1:900*P*C,f2:650*P,q:2,t:t+.001,dur:.05*L,vol:.95*V});
+  const n=2+(Math.random()*2|0);for(let i=0;i<n;i++)_vn(c,o,{b:'w',ty:'bandpass',f1:_vr(2500,4000)*P,q:4,t:t+.015+i*_vr(.009,.013)+D,dur:.012,vol:_vr(.35,.5)*V});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:180*C,t:t+.002,dur:.045*L,vol:.6*V})},
+ a(c,o,t,a){const{P,C,V,D}=a,L=a.crit?1.3:1,base=_vr(1400,2200)*P;
+  _vn(c,o,{b:'w',ty:'highpass',f1:4000*C,t,dur:.004,vol:.6*V*a.sn});
+  _vn(c,o,{b:'p',ty:'bandpass',f1:600*P*C,f2:450*P,q:1.2,t:t+.001,dur:.06*L,vol:.85*V});
+  [[1,.16,.15],[2.76,.09,.11],[5.4,.05,.07]].forEach(([r,vl,dc])=>{_vp(c,o,base*r*_vr(.995,1.005),t+.002+D,dc*L,vl*V);_vn(c,o,{b:'w',ty:'bandpass',f1:base*r,q:9,t:t+.002+D,dur:dc*.6*L,vol:vl*.9*V})});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:220*C,t:t+.002,dur:.05*L,vol:.6*V})},
+ s(c,o,t,a){const{P,C,V,D}=a,L=a.crit?1.3:1;
+  _vn(c,o,{b:'w',ty:'lowpass',f1:2000*C,t,dur:.008,vol:.6*V*a.sn});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:400*P*C,f2:250,q:.8,t:t+.001,dur:.14*L,vol:1.1*V});
+  for(let i=0;i<3;i++)_vn(c,o,{b:'w',ty:'bandpass',f1:_vr(2000,3500)*P,q:2,t:t+.02+i*_vr(.025,.04)+D,dur:.016,vol:_vr(.22,.32)*V});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:160*C,t:t+.003,dur:.08*L,vol:.8*V})},
+ d(c,o,t,a){const{P,C,V,D}=a,L=a.crit?1.3:1;
+  _vn(c,o,{b:'w',ty:'highpass',f1:2000*C,t,dur:.006,vol:.5*V*a.sn});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:300*P*C,f2:200,q:1,t:t+.001,dur:.12*L,vol:1.2*V,shape:.6});
+  _vn(c,o,{b:'p',ty:'bandpass',f1:700*P*C,f2:450*P,q:1.4,t:t+.01+D,dur:.08*L,vol:.35*V});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:180*C,t:t+.002,dur:.07*L,vol:.7*V})},
+ e(c,o,t,a){const{P,C,V,D}=a,L=a.crit?1.3:1;
+  _vn(c,o,{b:'w',ty:'highpass',f1:5000*C,t,dur:.004,vol:.45*V*a.sn});
+  _vn(c,o,{b:'p',ty:'bandpass',f1:1500*P*C,f2:1100*P,q:3,t:t+.002,att:.03,dur:.2*L,vol:.75*V});
+  _vn(c,o,{b:'p',ty:'bandpass',f1:1500*P*C*1.007,f2:1100*P*1.007,q:3,t:t+.012+D,att:.03,dur:.18*L,vol:.45*V});
+  _vn(c,o,{b:'b',ty:'lowpass',f1:220*C,t:t+.002,dur:.04,vol:.35*V})}
+};
+/* 크리티컬 '촤악': 화이트 BP 3k→1.5k Q1 120ms (스냅 +4dB·바디 30% 연장은 a.crit/a.sn) */
+function _v21crit(c,o,t,V){_vn(c,o,{b:'w',ty:'bandpass',f1:3000,f2:1500,q:1,t:t+.003,att:.004,dur:.12,vol:.55*V})}
+function _v21hitRec(c,o,t,mat,crit,V){const a={P:1+_vr(-.08,.08),C:1+_vr(-.15,.15),V:(V||1)*Math.pow(10,_vr(-2,2)/20),D:_vr(-.005,.005),crit:!!crit,sn:crit?1.58:1};
+ (V21HIT[mat]||V21HIT.f)(c,o,t,a);if(crit)_v21crit(c,o,t,a.V)}
+/* ice: 결정 깨짐(HP 4k 클릭 5~7개, 10~25ms 간격) */
+function _v21ice(c,o,t,V){const n=5+(Math.random()*3|0);let d=0;for(let i=0;i<n;i++){_vn(c,o,{b:'w',ty:'highpass',f1:_vr(4000,6500),q:1.2,t:t+d,dur:_vr(.006,.012),vol:_vr(.35,.55)*V});d+=_vr(.01,.025)}
+ _vn(c,o,{b:'w',ty:'bandpass',f1:5200,q:2,t,att:.01,dur:.18,vol:.12*V})}
+/* big 저역 펀치(사인 대신 브라운 LP 120Hz) */
+function _v21big(c,o,t){_vn(c,o,{b:'b',ty:'lowpass',f1:130,f2:80,q:.9,t,att:.004,dur:.18,vol:1.2})}
+/* ---------- 포르만트 목소리 엔진 ---------- */
+var V21VOW={eu:[300,1500,2500],i:[280,2200,2900],eo:[550,1000,2500],a:[750,1200,2600],u:[320,800,2400],ae:[620,1800,2600]};
+/* p={f0,k,A,B,dur,up,down,stop,rough,fry,sub,oct,breath,tone,chorus,q,vol,t,att} */
+function _v21voc(c,out,p){const t=Math.max(0,p.t||0),d=p.dur,k=p.k||1,N=48,cv=new Float32Array(N);
+ for(let i=0;i<N;i++){const x=i/(N-1),pk=.22,m=x<pk?1+(p.up||0)*(x/pk):(1+(p.up||0))-((p.up||0)+(p.down||0))*Math.pow((x-pk)/(1-pk),.8);cv[i]=Math.max(20,p.f0*m*(1+_vr(-.03,.03)))}
+ const mix=c.createGain();mix.gain.value=1;const oscs=[];
+ const mk=(mul,g,det,type)=>{const o=c.createOscillator();o.type=type||'sawtooth';if(det)o.detune.value=det;const c2=cv.map(v=>v*mul);o.frequency.setValueCurveAtTime(c2,t,d);const gg=c.createGain();gg.gain.value=g;o.connect(gg);gg.connect(mix);oscs.push(o)};
+ const tone=p.tone??1;if(tone>0){mk(1,tone);if(p.chorus){mk(1,tone*.8,12);mk(1,tone*.8,-12)}if(p.sub)mk(.5,tone*p.sub,0,'triangle');if(p.oct)mk(4,tone*p.oct)}
+ let n=mix;
+ if(p.fry){const am=c.createGain(),l=c.createOscillator(),lg=c.createGain();am.gain.value=1-p.fry/2;l.frequency.value=_vr(25,45);lg.gain.value=p.fry/2;l.connect(lg);lg.connect(am.gain);n.connect(am);n=am;oscs.push(l)}
+ if(p.rough){const w=c.createWaveShaper();w.curve=_v21curve(p.rough);n.connect(w);n=w}
+ const bank=c.createGain();n.connect(bank);
+ if(p.breath){const s=c.createBufferSource(),g=c.createGain();s.buffer=_v21nb(c,'p');g.gain.value=p.breath*2.2;s.connect(g);g.connect(bank);s.start(t,Math.random()*Math.max(0,1.9-d));s.stop(t+d+.03)}
+ const env=c.createGain(),A=p.A||V21VOW.eo,B=p.B||A,q=p.q||8;
+ [[0,1],[1,.5],[2,.25]].forEach(([j,gn])=>{const f=c.createBiquadFilter();f.type='bandpass';f.Q.value=q+j*2;f.frequency.setValueAtTime(A[j]*k,t);f.frequency.linearRampToValueAtTime(B[j]*k,t+d*.8);const g=c.createGain();g.gain.value=gn*(3+j);bank.connect(f);f.connect(g);g.connect(env)});
+ const a=p.att||.012,v=p.vol||1;env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(v,t+a);
+ if(p.stop){env.gain.setValueAtTime(v,t+d*.55);env.gain.linearRampToValueAtTime(v*.8,t+d-.005);env.gain.linearRampToValueAtTime(0,t+d)} /* 받침 'ㄱ': 끝 5ms 절단 + 이후 무음 */
+ else{env.gain.setValueAtTime(v,t+d*.45);env.gain.exponentialRampToValueAtTime(.0001,t+d)}
+ env.connect(out);oscs.forEach(o=>{o.start(t);o.stop(t+d+.02)})}
+/* 클릭 열(곤충·뼈 덜그럭) */
+function _v21clicks(c,o,t,n,f1,f2,gap,V,q){let d=0;for(let i=0;i<n;i++){_vn(c,o,{b:'w',ty:'bandpass',f1:_vr(f1,f2),q:q||4,t:t+d,dur:.01,vol:_vr(.3,.5)*V});d+=_vr(gap[0],gap[1])}return d}
+/* 아키타입 10종: (c,out,row,die) — row={f0,k,v,rough,fry,len,mat} */
+var V21ARCH={
+ human(c,o,r,die){if(!die)return _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW[r.v],dur:_vr(.08,.18)*r.len,up:.05,down:.15,stop:true,rough:r.rough,fry:r.fry,breath:.15});
+  _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW.a,B:V21VOW.eu,dur:_vr(.3,.7)*r.len,up:.1,down:_vr(.4,.5),rough:r.rough,fry:r.fry+.1,breath:.25})},
+ small(c,o,r,die){if(!die)return _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW[r.v],dur:_vr(.07,.12)*r.len,up:.08,down:.2,stop:true,rough:r.rough,breath:.1,q:9});
+  _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW.a,B:V21VOW.eu,dur:_vr(.3,.45)*r.len,up:.2,down:.5,rough:r.rough,breath:.15,q:9})},
+ beast(c,o,r,die){if(!die)return _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW[r.v],dur:_vr(.12,.2)*r.len,up:.05,down:.15,stop:true,rough:r.rough,fry:.5,sub:.3,breath:.2,q:6});
+  const a=_vr(.1,.14);_v21voc(c,o,{f0:r.f0*1.15,k:r.k,A:V21VOW.a,dur:a,up:.6,down:0,rough:r.rough,fry:.3,breath:.2,q:6}); /* '깨-' 급상승 */
+  _v21voc(c,o,{f0:r.f0*1.6,k:r.k,A:V21VOW.a,B:V21VOW.eu,dur:_vr(.3,.45)*r.len,up:.02,down:.5,rough:r.rough,fry:.45,sub:.2,breath:.25,q:6,t:a*.9})},
+ undead(c,o,r,die){const V=r.v==='a'?V21VOW.a:V21VOW.u;
+  if(!die){_v21voc(c,o,{f0:r.f0,k:r.k,A:V,dur:_vr(.2,.35)*r.len,up:.05,down:.2,tone:.25,breath:.9,fry:r.fry,rough:r.rough,att:.03,q:7});if(r.mat==='b')_v21clicks(c,o,.01,3,1500,3000,[.02,.04],.6,3);return}
+  _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW.a,B:V21VOW.u,dur:_vr(.5,.8)*r.len,up:.1,down:.45,tone:.3,breath:.9,fry:r.fry+.2,rough:r.rough,att:.04,q:7});if(r.mat==='b')_v21clicks(c,o,.08,6,1500,3000,[.03,.07],.7,3)},
+ insect(c,o,r,die){if(!die){_v21clicks(c,o,0,3+(Math.random()*3|0),2500,4000,[.012,.025],.9);_vn(c,o,{b:'w',ty:'bandpass',f1:4000,f2:3200,q:2,t:.01,att:.01,dur:.08,vol:.35});return}
+  _v21clicks(c,o,0,8,2500,4000,[.01,.02],.9);_vn(c,o,{b:'w',ty:'bandpass',f1:4200,f2:1800,q:2,t:.02,att:.02,dur:.25,vol:.4})},
+ spider(c,o,r,die){if(!die){_v21clicks(c,o,0,4+(Math.random()*3|0),2000,3000,[.008,.016],.9,5);_vn(c,o,{b:'w',ty:'bandpass',f1:3000,f2:2400,q:2.5,t:.015,att:.015,dur:.09,vol:.38});return}
+  _vn(c,o,{b:'w',ty:'bandpass',f1:3200,f2:1500,q:2,t:0,att:.02,dur:.35,vol:.45});_v21clicks(c,o,.12,7,1800,2800,[.025,.05],.7,5)},
+ giant(c,o,r,die){if(!die){_v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW[r.v],dur:_vr(.15,.24)*r.len,up:.04,down:.15,stop:true,rough:r.rough,fry:.4,sub:.4,breath:.15,q:6});_vn(c,o,{b:'b',ty:'lowpass',f1:160,t:0,dur:.12,vol:.6});return}
+  _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW.eo,B:V21VOW.u,dur:_vr(.6,.9)*r.len,up:.08,down:.5,rough:r.rough,fry:.45,sub:.4,breath:.2,q:6});_vn(c,o,{b:'b',ty:'lowpass',f1:180,f2:90,t:0,att:.02,dur:.4,vol:.6})},
+ golem(c,o,r,die){const met=r.mat==='a';
+  if(!die){_vn(c,o,{b:'b',ty:'bandpass',f1:400,f2:300,q:1,t:0,att:.01,dur:.15,vol:.9});_v21clicks(c,o,.01,3,2000,3500,[.02,.04],.5,2);if(met)_vp(c,o,_vr(700,900),.005,.25,.12);return}
+  _v21clicks(c,o,0,6,1800,3500,[.008,.02],.7,2);_vn(c,o,{b:'w',ty:'bandpass',f1:2500,f2:900,q:1.2,t:0,dur:.12,vol:.5}); /* 1단 균열 */
+  _vn(c,o,{b:'b',ty:'lowpass',f1:350,f2:120,q:.8,t:.12,att:.03,dur:.5,vol:1.1}); /* 2단 무너짐 */
+  if(met){[1,2.76,5.4].forEach((m,i)=>_vp(c,o,620*m,.14,.5-i*.12,.1-i*.025))}},
+ demon(c,o,r,die){if(!die)return _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW[r.v],dur:_vr(.14,.22)*r.len,up:.05,down:.15,stop:true,rough:Math.max(.4,r.rough),fry:.5,oct:.22,sub:.25,breath:.15,q:6});
+  _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW.a,B:V21VOW.eu,dur:_vr(.55,.8)*r.len,up:.1,down:.45,rough:Math.max(.45,r.rough),fry:.55,oct:.25,sub:.3,breath:.2,q:6})},
+ celestial(c,o,r,die){if(!die)return _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW[r.v],dur:_vr(.16,.26)*r.len,up:.05,down:.12,chorus:1,breath:.5,tone:.6,att:.025,q:8});
+  _v21voc(c,o,{f0:r.f0,k:r.k,A:V21VOW.a,B:V21VOW.eu,dur:_vr(.5,.7)*r.len,up:.08,down:.4,chorus:1,breath:.55,tone:.6,att:.03,q:8});_vn(c,o,{b:'w',ty:'highpass',f1:5000,q:.7,t:.05,att:.15,dur:.5,vol:.12})}
+};
+/* 몹 45행: [아키타입, f0, k, 모음, rough, fry, 길이배율]  (재질은 sndMat(kind)) */
+var V21MOB={
+ spider:['spider',0,1,'i',0,0,1],goblin:['small',300,1.3,'i',.3,0,1],orc:['human',105,.92,'eo',.35,.25,1.1],wolf:['beast',170,1,'eo',.3,0,1],
+ bone:['undead',140,1,'a',.2,.3,1],wraith:['undead',220,1.05,'u',.1,.2,1.2],golem:['golem',0,.6,'eo',0,0,1],drake:['beast',85,.72,'eo',.5,0,1.2],
+ frost:['celestial',360,1.1,'a',0,0,1],yeti:['beast',110,.78,'eo',.45,0,1.15],eye:['undead',180,.95,'u',.3,.35,1],dknight:['human',100,.9,'eo',.35,.3,1.1],
+ scorpion:['insect',0,1,'i',0,0,1],mummy:['undead',120,.95,'u',.25,.4,1.2],harpy:['small',380,1.25,'ae',.2,0,1.1],storm:['celestial',420,1.15,'a',0,0,1],
+ ghoul:['undead',110,.9,'eo',.45,.5,1],jailer:['human',95,.88,'eo',.4,.3,1.1],lizard:['beast',160,1.05,'i',.35,0,.9],ogre:['giant',75,.72,'eo',.45,0,1.1],
+ werewolf:['beast',140,.85,'eo',.45,0,1.1],gargoyle:['golem',0,.7,'eo',0,0,1],minotaur:['giant',80,.75,'u',.5,0,1.1],shadow:['undead',160,1,'u',.15,.25,1.1],
+ pyromancer:['human',125,1,'eo',.2,.15,1],rockgolem:['golem',0,.6,'eo',0,0,1.1],irongiant:['golem',0,.6,'eo',0,0,1.2],guardian:['golem',0,.65,'eo',0,0,1.1],
+ lavabeast:['demon',70,.7,'eo',.5,0,1.15],pirate:['human',110,.95,'eo',.3,.35,1],kraken:['giant',65,.66,'u',.4,0,1.25],crystal:['golem',0,.7,'eo',0,0,1],
+ batlord:['small',420,1.32,'i',.25,0,1],frostknight:['human',105,.9,'eo',.3,.25,1.1],icewyrm:['beast',80,.7,'eo',.5,0,1.25],cultist:['human',120,1,'eo',.25,.2,1],
+ banshee:['undead',420,1.18,'a',.1,.1,1.3],voidreaper:['demon',75,.75,'eo',.45,0,1.1],chaosbeast:['demon',65,.68,'a',.55,0,1.2],
+ imp:['small',340,1.25,'ae',.4,0,.9],hellhound:['beast',120,.85,'eo',.5,0,1],demonknight:['demon',80,.8,'eo',.45,0,1.1],fallenangel:['celestial',300,1.08,'a',0,0,1.1],
+ griffin:['beast',260,1.1,'ae',.25,0,1],marbleguard:['golem',0,.68,'eo',0,0,1.1]};
+/* 미등록 kind 폴백: 재질 → 아키타입 */
+var V21FB={f:['human',115,1,'eo',.3,.2,1],b:['undead',140,1,'a',.2,.3,1],a:['human',100,.9,'eo',.35,.3,1.1],s:['golem',0,.65,'eo',0,0,1],d:['demon',75,.75,'eo',.45,0,1.1],e:['celestial',360,1.1,'a',0,0,1]};
+function v21Row(kind){const r=V21MOB[kind]||V21FB[sndMat(kind)]||V21FB.f;return{arch:r[0],f0:r[1],k:r[2],v:r[3],rough:r[4],fry:r[5],len:r[6],mat:sndMat(kind)}}
+/* 플레이어 '윽': knight 검사 남 115Hz k1.0 · archer 사냥꾼 여 230Hz k1.15 · mage 술사 남 135Hz k1.0 — 변주 3개(윽·익·억) */
+var V21PL={knight:{f0:115,k:1,rough:.25,fry:.2},archer:{f0:230,k:1.15,rough:.05,fry:0},mage:{f0:135,k:1,rough:.12,fry:.1}};
+/* ---------- 처치 붕괴 '털썩' · 드롭 · 심장박동 · 플레이어 피격 둔탁음 ---------- */
+function _v21fall(c,o,mat){const t=0;
+ if(mat==='e'){_vn(c,o,{b:'p',ty:'bandpass',f1:600,f2:1600,q:1.5,t,att:.08,dur:.4,vol:.7});return}
+ _vn(c,o,{b:'b',ty:'lowpass',f1:600,f2:80,q:.8,t,att:.006,dur:_vr(.25,.32),vol:.75});                 /* 무릎 */
+ _vn(c,o,{b:'b',ty:'lowpass',f1:450,f2:80,q:.9,t:t+_vr(.08,.11),att:.006,dur:_vr(.3,.45),vol:1.1});     /* 몸통 */
+ const n=mat==='b'?7:mat==='s'?6:3+(Math.random()*2|0);_v21clicks(c,o,t+.09,n,mat==='s'?2000:1500,mat==='s'?3500:3000,[.02,.08],mat==='b'?.7:.45,3); /* 덜그럭 */
+ if(mat==='a')[1,2.76,5.4].forEach((m,i)=>_vp(c,o,900*m*_vr(.98,1.02),t+.1,.35-i*.08,.07-i*.018));
+ if(mat==='s')_vn(c,o,{b:'b',ty:'lowpass',f1:300,f2:100,t:t+.15,att:.03,dur:.45,vol:.6});
+ if(mat==='d')_vn(c,o,{b:'b',ty:'lowpass',f1:220,f2:60,t:t+.12,att:.01,dur:.45,vol:.9,shape:.5})}
+function _v21coin(c,o,n){let d=0;for(let i=0;i<n;i++){const b=_vr(2600,4200),t=d;
+  _vn(c,o,{b:'w',ty:'highpass',f1:1500,t,dur:.003,vol:.6});
+  [[1,.3],[2.76,.18],[5.4,.1]].forEach(([r,v],j)=>_vp(c,o,b*r,t,_vr(.04,.12)*(1-j*.25),v*_vr(.7,1)));d+=_vr(.025,.06)}}
+function _v21ding(c,o){const f=1100*_vr(.98,1.02);_vn(c,o,{b:'w',ty:'highpass',f1:2500,t:0,dur:.005,vol:.4});
+ [[.56,.22,1.5],[.92,.2,1.2],[1.19,.16,1.1],[1.71,.12,.95],[2,.12,.9],[2.74,.08,.8]].forEach(([r,v,d])=>_vp(c,o,f*r,0,d,v,.003))}
+function _v21thud(c,o){_vn(c,o,{b:'b',ty:'lowpass',f1:300,f2:120,t:0,att:.003,dur:.08,vol:.9});_vn(c,o,{b:'w',ty:'bandpass',f1:2200,q:3,t:.002,dur:.008,vol:.25})}
+function _v21hb(c,o){[0,.18].forEach((t,i)=>{const v=i?.85:1;_vn(c,o,{b:'b',ty:'lowpass',f1:55,q:1.2,t,att:.008,dur:.07,vol:1.6*v});_vn(c,o,{b:'b',ty:'bandpass',f1:120,q:1.5,t,att:.008,dur:.07,vol:2*v})})}
+function _v21phit(c,o,armor){_vn(c,o,{b:'b',ty:'bandpass',f1:armor?500:350,f2:250,q:1,t:0,att:.002,dur:.1,vol:1.1});_vn(c,o,{b:'b',ty:'lowpass',f1:200,t:0,dur:.08,vol:.8});
+ if(armor){_vn(c,o,{b:'w',ty:'bandpass',f1:1500,q:2,t:.003,dur:.05,vol:.4});_vp(c,o,_vr(1200,1500),.004,.09,.06)}else _vn(c,o,{b:'w',ty:'bandpass',f1:900,f2:600,q:1.4,t:.004,dur:.06,vol:.35})}
+/* ---------- 레시피 표: 키 → [길이(초), 정규화 피크, 렌더 함수] ---------- */
+function v21Recipe(key){const p=key.split(':'),T=p[0];
+ if(T==='h')return[.32,.46,(c,o)=>_v21hitRec(c,o,0,p[1],false)];
+ if(T==='c')return[.36,.58,(c,o)=>_v21hitRec(c,o,0,p[1],true)];
+ if(T==='big')return[.25,.42,(c,o)=>_v21big(c,o,0)];
+ if(T==='v'||T==='vf'){const row=T==='v'?v21Row(p[1]):(r=>({arch:r[0],f0:r[1],k:r[2],v:r[3],rough:r[4],fry:r[5],len:r[6],mat:p[1]}))(V21FB[p[1]]||V21FB.f);const die=p[2][0]==='d';
+  return[die?1.3:.6,.42,(c,o)=>V21ARCH[row.arch](c,o,row,die)]}
+ if(T==='p'){const h=V21PL[p[1]]||V21PL.knight,i=+p[2]||0,vw=['eu','i','eo'][i%3];
+  return[.3,.5,(c,o)=>_v21voc(c,o,{f0:h.f0*_vr(.96,1.04),k:h.k,A:V21VOW[vw],dur:_vr(.12,.2),up:.05,down:.15,stop:true,rough:h.rough,fry:h.fry,breath:.2,q:8})]}
+ if(T==='f')return[.75,.46,(c,o)=>_v21fall(c,o,p[1])];
+ if(T==='coin')return[.55,.32,(c,o)=>_v21coin(c,o,4+(+p[1]||0)%4)];
+ if(T==='cu')return[.3,.25,(c,o)=>_v21coin(c,o,2+(+p[1]||0)%2)];
+ if(T==='ding')return[1.6,.3,(c,o)=>_v21ding(c,o)];
+ if(T==='thud')return[.15,.35,(c,o)=>_v21thud(c,o)];
+ if(T==='hb')return[.3,.58,(c,o)=>_v21hb(c,o)];
+ if(T==='pt')return[.15,.46,(c,o)=>_v21phit(c,o,p[1]==='a')];
+ return null}
+/* 정규화 피크 표(키 앞부분 → 재생 게인 기준). 모든 버퍼는 렌더 후 이 피크로 맞춤 */
+function _v21off(len){const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;return new O(1,Math.max(1,Math.ceil(len*V21.SR)),V21.SR)}
+function _v21go(c){return new Promise((res,rej)=>{let done=false;c.oncomplete=e=>{if(!done){done=true;res(e.renderedBuffer)}};try{const p=c.startRendering();if(p&&p.then)p.then(b=>{if(!done){done=true;res(b)}},rej)}catch(e){rej(e)}})}
+async function v21RenderKey(key){const r=v21Recipe(key);if(!r)return null;const c=_v21off(r[0]),o=c.createGain();o.connect(c.destination);r[2](c,o);
+ const b=await _v21go(c),d=b.getChannelData(0);let pk=0,nan=0;for(let i=0;i<d.length;i++){const x=d[i];if(x!==x){d[i]=0;nan++;continue}const a=x<0?-x:x;if(a>pk)pk=a}
+ if(pk>1e-6){const s=r[1]/pk;for(let i=0;i<d.length;i++)d[i]*=s}
+ /* 꼬리 무음 잘라내기: 길이 계산(보이스 수명) */
+ let end=d.length-1;const th=.0015;while(end>0&&Math.abs(d[end])<th)end--;b.__len=(end+1)/V21.SR+.02;b.__nan=nan;return b}
+function v21Want(key,front){if(V21.buf.has(key)||V21.qk.has(key))return;V21.qk.add(key);front?V21.q.unshift(key):V21.q.push(key);if(!V21.busy)setTimeout(v21Pump,0)}
+/* 3개씩 나눠 렌더(프레임 막지 않게) */
+async function v21Pump(){if(V21.busy)return;V21.busy=1;try{while(V21.q.length){const ks=V21.q.splice(0,3),t0=performance.now();
+  const bs=await Promise.all(ks.map(k=>v21RenderKey(k).catch(()=>v21RenderKey(k)).catch(e=>{V21.stats.renderErr=(V21.stats.renderErr||0)+1;V21.stats.lastErr=String(e);return null})));ks.forEach((k,i)=>{V21.qk.delete(k);if(bs[i]){V21.buf.set(k,bs[i]);V21.stats.rendered++}});
+  V21.stats.renderMs+=performance.now()-t0;await new Promise(r=>setTimeout(r,16))}}finally{V21.busy=0}}
+function v21Ensure(key){return new Promise(res=>{if(V21.buf.has(key))return res(V21.buf.get(key));v21Want(key,true);const t0=performance.now(),w=()=>{if(V21.buf.has(key))return res(V21.buf.get(key));if(performance.now()-t0>8000)return res(null);setTimeout(w,20)};w()})}
+/* 공용 세트: 타격 6재질×4 + 크리 6×2 + big 2 + 붕괴 6×2 + 찰랑 3·UI 2 + 딩 2 + 착지 2 + 심장 1 + 플레이어 피격 4 + 폴백 목소리 6×2 */
+function v21CommonKeys(){const k=[];for(const m of 'fbasde'){for(let i=0;i<4;i++)k.push('h:'+m+':'+i);for(let i=0;i<2;i++)k.push('c:'+m+':'+i)}
+ k.push('big:0','big:1');for(const m of 'fbasde')k.push('f:'+m+':0','f:'+m+':1');k.push('coin:0','coin:1','coin:2','cu:0','cu:1','ding:0','ding:1','thud:0','thud:1','hb','pt:a:0','pt:a:1','pt:f:0','pt:f:1');
+ for(const m of 'fbasde')k.push('vf:'+m+':h0','vf:'+m+':d0');return k}
+function v21KindKeys(kind){return['v:'+kind+':h0','v:'+kind+':h1','v:'+kind+':d0','v:'+kind+':d1']}
+function v21Cls(){try{return(typeof C==='function'&&S&&C()&&C().cls)||'knight'}catch(e){return'knight'}}
+function v21ZoneKinds(z){const s=new Set();try{(ZONES[z]&&ZONES[z].mobs||[]).forEach(m=>s.add(m[1]));(typeof mobs!=='undefined'?mobs:[]).forEach(m=>m&&m.kind&&s.add(m.kind))}catch(e){}return s}
+function v21Boot(){if(V21.booted||!AC||AC.state!=='running')return;V21.booted=true;v21CommonKeys().forEach(k=>v21Want(k));v21SyncCls();v21SyncZone(true)}
+function v21SyncCls(){const c=v21Cls();if(c===V21.cls)return;const old=V21.cls;V21.cls=c;[0,1,2].forEach(i=>v21Want('p:'+c+':'+i,true));
+ if(old&&!V21.board)[0,1,2].forEach(i=>V21.buf.delete('p:'+old+':'+i))}
+/* 존 이동: 현재 존 몹만 렌더, 이전 존 몹 버퍼 참조 해제(GC) */
+function v21SyncZone(force){if(typeof S==='undefined'||!S)return;if(!force&&S.zone===V21.zone)return;V21.zone=S.zone;const ks=v21ZoneKinds(S.zone);
+ if(!V21.board)for(const key of [...V21.buf.keys()]){if(key[0]==='v'&&key[1]===':'){const kd=key.split(':')[1];if(!ks.has(kd)){V21.buf.delete(key);V21.stats.released++}}}
+ for(const kd of ks)v21KindKeys(kd).forEach(k=>v21Want(k))}
+/* ---------- 프리렌더 보이스 풀(16) : 우선순위 4 플레이어 목소리 > 3 보스·심장 > 2 엘리트·크리·스킬·단말마·붕괴·딩 > 1 피격·신음·찰랑·착지 ---------- */
+function v21Live(){const n=AC.currentTime;V21.v=V21.v.filter(v=>v.end>n);return V21.v}
+function v21Steal(v,now){try{v.g.gain.cancelScheduledValues(now);v.g.gain.setValueAtTime(v.g.gain.value,now);v.g.gain.linearRampToValueAtTime(0,now+.015);v.src.forEach(s=>{try{s.stop(now+.02)}catch(e){}})}catch(e){}v.end=now;V21.v.splice(V21.v.indexOf(v),1);V21.stats.stolen++}
+/* key 버퍼 재생: o={pri,tag,kind,rate,gain,delay,send,long,mix} — 없으면 렌더 요청 후 null */
+function v21Play(key,o){if(!AC||!sfxG)return null;o=o||{};const b=V21.buf.get(key);if(!b){v21Want(key,true);return null}
+ const now=AC.currentTime,live=v21Live(),pri=o.pri||1;
+ if(live.length>=V21.MAX){let lo=null;for(const v of live)if(!lo||v.pri<lo.pri||(v.pri===lo.pri&&v.t0<lo.t0))lo=v;
+  if(!lo||lo.pri>pri){V21.stats.dropped++;return null}v21Steal(lo,now)}
+ const g=AC.createGain(),rate=o.rate||1,st=now+(o.delay||0),len=b.__len/rate;
+ g.gain.value=(o.gain??1)*(SFXMIX[o.mix]??1)*SFXMIX.master;g.connect(sfxG);
+ const s=AC.createBufferSource();s.buffer=b;s.playbackRate.value=rate;s.connect(g);s.start(st);s.stop(st+len+.02);
+ const v={g,src:[s],pri,t0:now,st,end:st+len,tag:o.tag||'',kind:o.kind||'',key};V21.v.push(v);V21.stats.played++;V21.stats.peakV=Math.max(V21.stats.peakV,V21.v.length);
+ if(o.send>0){const r=o.long?SND.revL:SND.rev;if(r){const sg=AC.createGain();sg.gain.value=o.send;g.connect(sg);sg.connect(r)}}
+ s.onended=()=>{try{g.disconnect()}catch(e){}};return v}
+function v21Add(v,key,o){const b=V21.buf.get(key);if(!v||!b)return;o=o||{};const s=AC.createBufferSource(),g=AC.createGain(),rate=o.rate||1;s.buffer=b;s.playbackRate.value=rate;g.gain.value=o.gain??1;s.connect(g);g.connect(v.g);s.start(v.st+(o.delay||0));v.src.push(s);v.end=Math.max(v.end,v.st+(o.delay||0)+b.__len/rate)}
+function v21MobLive(){return v21Live().filter(v=>v.tag==='mob')}
+/* ---------- 마스터: HP 40Hz → 컴프 -14dB/3:1/6ms/120ms → lowshelf 100Hz +1.5dB → peaking 2.5kHz +2dB(Q1) → 리미터 -3dB/20:1/1ms → 안전 실링 -1.2dBFS ---------- */
+var V21SAFE=(()=>{const n=4097,cv=new Float32Array(n),K=.75,M=.87;for(let i=0;i<n;i++){const x=i/(n-1)*2-1,a=Math.abs(x);cv[i]=Math.sign(x)*(a<=K?a:K+(M-K)*Math.tanh((a-K)/(M-K)))}return cv})();
+function v21Chain(ctx){const hp=ctx.createBiquadFilter();hp.type='highpass';hp.frequency.value=40;hp.Q.value=.707;
+ const comp=ctx.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=6;comp.ratio.value=3;comp.attack.value=.006;comp.release.value=.12;
+ const ls=ctx.createBiquadFilter();ls.type='lowshelf';ls.frequency.value=100;ls.gain.value=1.5;
+ const pk=ctx.createBiquadFilter();pk.type='peaking';pk.frequency.value=2500;pk.gain.value=2;pk.Q.value=1;
+ const lim=ctx.createDynamicsCompressor();lim.threshold.value=-3;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.08;
+ const safe=ctx.createWaveShaper();safe.curve=V21SAFE; /* 안전 실링: 리미터 1ms 어택 오버슈트만 -1.2dBFS로 둥글게(0.75 이하 선형=무변화) */
+ hp.connect(comp);comp.connect(ls);ls.connect(pk);pk.connect(lim);lim.connect(safe);safe.connect(ctx.destination);return{input:hp,hp,comp,ls,pk,lim,safe}}
+sndMaster=function(ctx){const ch=v21Chain(ctx);SND.master=ch.input;SND.lim=ch.lim;SND.eq=ch;
+ try{const an=ctx.createAnalyser();an.fftSize=1024;ch.safe.connect(an);SND.an=an}catch(e){}return ch.input};
+/* ---------- HIT{} 호환: 재질 함수는 같은 이름으로 남기되 사인 썸·triangle·비브라토 제거한 노이즈 레시피를 실시간으로 낸다(프리렌더 미완성 시 폴백) ---------- */
+['f','b','a','s','d','e'].forEach(m=>{HIT[m]=function(o){_v21hitRec(AC,o.out,AC.currentTime,m,o.sn>1,o.V||1);return m==='e'?.12:.04}});
+Object.assign(HIT_LEN,{f:.3,b:.3,a:.3,s:.32,d:.3,e:.32});
+SKL.ice=function(out,V){_v21ice(AC,out,AC.currentTime,V||1)};
+/* ---------- hitSound: 프리렌더 타격 버퍼(16보이스) + 스킬 속성은 실시간(12보이스) ---------- */
+hitSound=function(kind,crit,big,skill,boss){
+ if(!opt.sfx||!AC||AC.state!=='running')return;
+ if(!v8buf)v8InitAudio();v21Boot();
+ const mat=sndMat(kind),now=performance.now()/1000;_lastHitMat=mat;
+ if(!crit&&!skill&&!boss){if(now-(SND.last[mat]??-1)<SND_THR.same||now-SND.lastAny<SND_THR.other){SND.stats.throttled++;return}}
+ SND.last[mat]=now;SND.lastAny=now;
+ const isBig=!!(big||_BIGK[kind]),pri=boss?3:(crit||skill)?2:1,r=V21.rr++;
+ const key=crit?'c:'+mat+':'+(r%2):'h:'+mat+':'+(r%4),rate=(isBig?.86:1)*(1+_vr(-.08,.08));
+ let v=v21Play(key,{pri,tag:'hit',rate,mix:mat,send:mat==='e'?.12:.04,long:mat==='e'});
+ if(v&&isBig)v21Add(v,'big:'+(r%2),{gain:.8});
+ if(!v&&!V21.buf.has(key)){const rv=sndVoice(pri,SFXMIX[mat],.4);if(rv){_v21hitRec(AC,rv.g,AC.currentTime,mat,crit,1);if(isBig)_v21big(AC,rv.g,AC.currentTime)}} /* 렌더 전 폴백 */
+ if(isBig)sndDuck(boss?.4:.15,.6);else if(boss)sndDuck(.4,.6);
+ if(skill){const el=typeof skill==='string'?skill:sndElem();if(el&&SKL[el]){const sv=sndVoice(2,SFXMIX.skill,.6);if(sv){SKL[el](sv.g,1);sndSend(sv,.08)}}}
+};
+/* ---------- 몹 목소리: 피격 신음 3~4타 1회 · 같은 종 120ms · 동시 3개 ---------- */
+function v21VoiceKey(kind,die,i){const k='v:'+kind+':'+(die?'d':'h')+i;if(V21.buf.has(k))return k;v21Want(k);return'vf:'+sndMat(kind)+':'+(die?'d0':'h0')}
+cry=function(k,die,big){if(!opt.sfx||!_ok())return;v21Boot();const now=AC.currentTime;
+ if(die){/* die()는 v21Die를 쓰므로 여기 오는 die=1은 보스 광폭화 포효 */const v=v21Play(v21VoiceKey(k,1,V21.rr++%2),{pri:3,tag:'mob',kind:k,rate:.72,mix:'voice',send:.12});if(v)sndDuck(.4,.7);return}
+ V21.hitN[k]=(V21.hitN[k]||0)+1;if(!V21.hitNext[k])V21.hitNext[k]=1; /* 첫 타는 바로 */
+ if(V21.hitN[k]<V21.hitNext[k])return;
+ if(now-(V21.lastKind[k]??-9)<V21.KIND_GAP){V21.stats.kindThr++;return}
+ if(v21MobLive().length>=V21.MOBV){V21.stats.mobDrop++;return}
+ const v=v21Play(v21VoiceKey(k,0,V21.rr++%2),{pri:big?2:1,tag:'mob',kind:k,rate:(big?.78:1)*(1+_vr(-.08,.08)),delay:_vr(.02,.04),mix:'voice',send:.03});
+ if(v){V21.hitN[k]=0;V21.hitNext[k]=3+(Math.random()<.5?1:0);V21.lastKind[k]=now}};
+/* ---------- 처치: 단말마(최대 3) → 250~450ms 털썩(1개로 합침) → 450~600ms 찰랑 ---------- */
+function v21Die(m){V21.batch.push(m);if(!V21.bq){V21.bq=true;(window.queueMicrotask||(f=>Promise.resolve().then(f)))(v21Flush)}}
+function v21Flush(){const L=V21.batch;V21.batch=[];V21.bq=false;if(!L.length||!opt.sfx||!AC||AC.state!=='running')return;v21Boot();
+ const now=AC.currentTime,rk=m=>m.boss?3:m.elite?2:1;L.sort((a,b)=>rk(b)-rk(a));
+ const res={n:L.length,voices:0,fall:0,coin:0};let vEnd=now;
+ for(let i=0;i<L.length&&res.voices<V21.MOBV;i++){const m=L[i],kd=m.kind;
+  let ml=v21MobLive();if(ml.length>=V21.MOBV){const old=ml.filter(v=>v.pri<2).sort((a,b)=>a.t0-b.t0)[0];if(!old)break;v21Steal(old,now)}
+  const v=v21Play(v21VoiceKey(kd,1,V21.rr++%2),{pri:m.boss?3:2,tag:'mob',kind:kd,rate:(m.boss?.78:m.elite?.9:1)*(1+_vr(-.06,.06)),delay:_vr(.03,.06)+res.voices*.05,gain:m.elite?1.15:1,mix:'voice',send:m.boss?.2:.05,long:!!m.boss});
+  if(v){res.voices++;V21.lastKind[kd]=now;vEnd=Math.max(vEnd,v.end)}}
+ const m0=L[0],fall=v21Play('f:'+sndMat(m0.kind)+':'+(V21.rr++%2),{pri:2,tag:'fall',rate:(m0.boss?.8:1)*(1+_vr(-.05,.05)),delay:_vr(.25,.45),gain:Math.min(2,1+.15*(L.length-1)),mix:'fall',send:.03});
+ if(fall)res.fall=1;
+ const cn=v21Play('coin:'+(V21.rr++%3),{pri:1,tag:'coin',delay:_vr(.45,.6),gain:Math.min(1.4,1+.05*(L.length-1)),mix:'coin'});if(cn)res.coin=1;
+ V21.voiceEnd=vEnd;V21.stats.lastBatch=res}
+/* 장비 드롭: 일반 툭 · 희귀 딩(단말마 뒤) · 전설/신화 기존 ui_legend/ui_myth(v20 래퍼) */
+{const d0=drop;drop=function(type,x,y,n,rar){d0(type,x,y,n,rar);if(type==='coin'||type==='scroll'||!opt.sfx||!AC||AC.state!=='running')return;const r=rar|0,now=AC.currentTime;
+ if(r===0)v21Play('thud:'+(V21.rr++%2),{pri:1,tag:'drop',delay:_vr(.45,.55),mix:'thud'});
+ else if(r===1)v21Play('ding:'+(V21.rr++%2),{pri:2,tag:'drop',delay:Math.min(1,Math.max(.5,V21.voiceEnd-now+.03)),mix:'ding',send:.15})}}
+/* ---------- 플레이어 피격: 둔탁 타격 매번 + '윽' 350ms 쿨다운 · 3회 중 1회(강타는 항상) ---------- */
+function v21Hurt(){if(!opt.sfx||!AC||AC.state!=='running')return;v21Boot();v21SyncCls();
+ const now=AC.currentTime,cls=v21Cls(),mh=(typeof maxHp==='function'?maxHp():1)||1,hp=S?S.hp:0,dmg=V21.hpPrev>=0?Math.max(0,V21.hpPrev-hp):0;V21.hpPrev=hp;
+ let bossNear=false;try{bossNear=mobs.some(m=>m.boss&&Math.hypot(m.x-P.x,m.y-P.y)<140)}catch(e){}
+ const heavy=dmg/mh>=.12||bossNear,r=V21.rr++;
+ v21Play('pt:'+(cls==='knight'?'a':'f')+':'+(r%2),{pri:2,tag:'phit',rate:1+_vr(-.06,.06),mix:'phit'});
+ V21.plN++;
+ if(now-V21.plT<V21.PL_GAP){V21.stats.plSkip++;return}
+ if(!heavy&&V21.plN<V21.PL_EVERY){V21.stats.plSkip++;return}
+ const v=v21Play('p:'+cls+':'+(r%3),{pri:4,tag:'pl',delay:.03,rate:1+_vr(-.04,.04),mix:'pvoice',send:.03});
+ if(v){V21.plT=now;V21.plN=0;V21.stats.plVoice++}}
+SFX.hurt=v21Hurt;
+SFX.die=()=>{v21Play('f:f:'+(V21.rr++%2),{pri:2,tag:'fall',mix:'fall'})};
+SFX.coin=()=>{v21Play('cu:'+(V21.rr++%2),{pri:1,tag:'coin',mix:'coin'})||(()=>{const v=sndVoice(1,SFXMIX.coin,.3);if(v)_v21coin(AC,v.g,2)})()};
+/* ---------- 100ms 감시: 오디오 부팅 · 직업/존 동기화 · HP 기록 · 저HP 심장박동 ---------- */
+function v21Tick(){try{if(!AC||AC.state!=='running'||typeof S==='undefined'||!S)return;v21Boot();v21SyncCls();v21SyncZone(false);
+ const mh=(typeof maxHp==='function'?maxHp():0)||0;if(V21.hpPrev<0||S.hp>V21.hpPrev)V21.hpPrev=S.hp;
+ const z=ZONES[S.zone],on=opt.sfx&&mh>0&&S.hp>0&&S.hp/mh<V21.HB_HP&&z&&!z.town;
+ const now=AC.currentTime;
+ if(on){if(!V21.hbOn){V21.hbOn=true;V21.hbNext=now}if(now>=V21.hbNext-.05){if(v21Play('hb',{pri:3,tag:'hb',delay:Math.max(0,V21.hbNext-now),mix:'hb'}))V21.stats.hb++;V21.hbNext=Math.max(now,V21.hbNext)+V21.HB_PERIOD}}
+ else if(V21.hbOn){V21.hbOn=false;v21Live().filter(v=>v.tag==='hb').forEach(v=>v21Steal(v,now))}
+}catch(e){}}
+setInterval(v21Tick,100);
+/* ---------- 오프라인 피크 검사: 버퍼 → 재생 게인 → 효과음 버스(.65·LP 9.5k) → v21 마스터 체인 ---------- */
+async function v21PeakTest(keys,stack){const out={};const one=async(list)=>{let len=0;for(const [k] of list){const b=V21.buf.get(k)||await v21Ensure(k);if(b)len=Math.max(len,b.duration)}
+  const O=window.OfflineAudioContext||window.webkitOfflineAudioContext,c=new O(1,Math.ceil((len+.3)*44100),44100),ch=v21Chain(c),bus=c.createGain(),lp=c.createBiquadFilter();bus.gain.value=.65;lp.type='lowpass';lp.frequency.value=9500;bus.connect(lp);lp.connect(ch.input);
+  for(const [k,g,dl] of list){const b=V21.buf.get(k);if(!b)continue;const s=c.createBufferSource(),gg=c.createGain();s.buffer=b;gg.gain.value=(g||1)*SFXMIX.master;s.connect(gg);gg.connect(bus);s.start(dl||0)}
+  const r=await _v21go(c),d=r.getChannelData(0);let pk=0,nan=0;for(let i=0;i<d.length;i++){const x=d[i];if(x!==x){nan++;continue}const a=Math.abs(x);if(a>pk)pk=a}return{peakDb:pk>0?+(20*Math.log10(pk)).toFixed(2):-200,nan}};
+ for(const k of keys)out[k]=await one([[k,1.4]]);if(stack)out.__stack=await one(stack);return out}
+/* ---------- ?debug=sound 사운드보드 (390×844) ---------- */
+function v21Board(){if(!/[?&]debug=sound\b/.test(location.search))return;V21.board=true;
+ const css=document.createElement('style');css.textContent='#v21sb{position:fixed;inset:0;z-index:99999;background:#0d0b10f2;color:#e8e2d4;font:13px/1.3 system-ui,sans-serif;overflow:auto;padding:10px 10px 40px;box-sizing:border-box;-webkit-overflow-scrolling:touch}#v21sb h3{margin:12px 0 6px;font-size:13px;color:#d9a441}#v21sb .g{display:flex;flex-wrap:wrap;gap:5px}#v21sb button{background:#2a2430;color:#efe7d6;border:1px solid #4a3f52;border-radius:7px;padding:7px 8px;font-size:12px;min-height:34px}#v21sb button.on{background:#6b3d16;border-color:#d9a441}#v21sb .st{position:sticky;top:-10px;background:#0d0b10;padding:6px 0;font:12px ui-monospace,monospace;color:#9fd2ff;z-index:2}#v21sb .row{display:flex;align-items:center;gap:5px;margin:3px 0}#v21sb .row b{min-width:92px;font-weight:500;font-size:12px;color:#c9c4b4}';
+ document.head.appendChild(css);const el=document.createElement('div');el.id='v21sb';
+ const B=(id,t)=>`<button data-v21="${id}">${t}</button>`,arch={};for(const k in V21MOB)(arch[V21MOB[k][0]]=arch[V21MOB[k][0]]||[]).push(k);
+ const AN={human:'인간형',small:'소형 꽥',beast:'짐승',undead:'언데드',insect:'곤충',spider:'거미',giant:'거대',golem:'골렘',demon:'악마',celestial:'천상'};
+ let h=`<div class="st" id="v21st">사운드보드 · 아무 버튼이나 누르면 오디오가 켜집니다</div><div class="g">${B('close','닫고 게임으로')}</div>`;
+ h+=`<h3>재질별 몹 피격</h3><div class="g">${[['f','살'],['b','뼈'],['a','갑옷'],['s','돌'],['d','악마'],['e','정령']].map(([m,n])=>B('hit:'+m,n)).join('')}</div>`;
+ h+=`<h3>크리티컬·스킬</h3><div class="g">${[['f','살'],['a','갑옷'],['s','돌']].map(([m,n])=>B('crit:'+m,'크리 '+n)).join('')}${B('big:f','큰 타격')}${B('ice','ice 결정')}${B('rt:skill_fire','fire')}${B('rt:skill_bolt','bolt')}</div>`;
+ h+=`<h3>플레이어 '윽'</h3><div class="g">${['knight','archer','mage'].map(c=>B('cls:'+c,{knight:'검사',archer:'사냥꾼',mage:'술사'}[c])).join('')}${B('pl','윽 재생')}${B('pt','둔탁 타격만')}${B('hb','저HP 심장박동')}</div>`;
+ h+=`<h3>처치·드롭</h3><div class="g">${B('fall:f','털썩 살')}${B('fall:b','털썩 뼈')}${B('fall:a','털썩 갑옷')}${B('fall:s','무너짐 돌')}${B('coin','찰랑')}${B('ding','딩!')}${B('thud','장비 툭')}${B('aoe','광역 30마리')}</div>`;
+ h+=`<h3>보스</h3><div class="g">${B('rt:boss_roar','roar')}${B('rt:boss_slam','slam')}${B('rt:boss_die','die')}</div>`;
+ for(const a in arch){h+=`<h3>${AN[a]||a}</h3>`;arch[a].forEach(k=>{h+=`<div class="row"><b>${k}</b>${B('mh:'+k,'신음')}${B('md:'+k,'단말마')}${B('mb:'+k,'보스')}</div>`})}
+ el.innerHTML=h;document.body.appendChild(el);let cls='knight';el.querySelector('[data-v21="cls:knight"]').classList.add('on');
+ const ready=()=>{try{sndUnlock()}catch(e){}if(AC&&AC.state!=='running')try{AC.resume()}catch(e){}opt.sfx=true;try{volumes()}catch(e){}if(!v8buf)try{v8InitAudio()}catch(e){}};
+ const P1=async(key,o)=>{await v21Ensure(key);return v21Play(key,o)};
+ el.addEventListener('click',async e=>{const b=e.target.closest('[data-v21]');if(!b)return;const a=b.dataset.v21,p=a.split(':');ready();await new Promise(r=>setTimeout(r,60));if(!AC||AC.state!=='running')return;V21.booted||v21Boot();
+  if(a==='close'){el.remove();V21.board=false;return}
+  if(p[0]==='hit'){await v21Ensure('h:'+p[1]+':0');SND.lastAny=-1;SND.last={};hitSound({f:'orc',b:'bone',a:'dknight',s:'golem',d:'drake',e:'wraith'}[p[1]],false,false,false)}
+  else if(p[0]==='crit'){await v21Ensure('c:'+p[1]+':0');hitSound({f:'orc',a:'dknight',s:'golem'}[p[1]],true,false,false)}
+  else if(p[0]==='big'){await v21Ensure('big:0');hitSound('ogre',false,true,false)}
+  else if(a==='ice'){const v=sndVoice(2,SFXMIX.skill,.5);if(v)SKL.ice(v.g,1)}
+  else if(p[0]==='rt')play(p[1]);
+  else if(p[0]==='cls'){cls=p[1];el.querySelectorAll('[data-v21^="cls:"]').forEach(x=>x.classList.toggle('on',x===b))}
+  else if(a==='pl')P1('p:'+cls+':'+(V21.rr++%3),{pri:4,tag:'pl',mix:'pvoice'});
+  else if(a==='pt')P1('pt:'+(cls==='knight'?'a':'f')+':0',{pri:2,mix:'phit'});
+  else if(a==='hb')P1('hb',{pri:3,tag:'hb',mix:'hb'});
+  else if(p[0]==='fall')P1('f:'+p[1]+':'+(V21.rr++%2),{pri:2,tag:'fall',mix:'fall'});
+  else if(a==='coin')P1('coin:'+(V21.rr++%3),{pri:1,mix:'coin'});
+  else if(a==='ding')P1('ding:0',{pri:2,mix:'ding',send:.15});
+  else if(a==='thud')P1('thud:0',{pri:1,mix:'thud'});
+  else if(a==='aoe'){const ks=['orc','wolf','goblin'];await Promise.all(ks.map(k=>v21Ensure('v:'+k+':d0')));await v21Ensure('f:f:0');for(let i=0;i<30;i++)v21Die({kind:ks[i%3],boss:false,elite:i===0})}
+  else if(p[0]==='mh'||p[0]==='md'||p[0]==='mb'){const k=p[1],d=p[0]!=='mh',key='v:'+k+':'+(d?'d':'h')+(V21.rr++%2);P1(key,{pri:p[0]==='mb'?3:2,tag:'mob',kind:k,mix:'voice',rate:p[0]==='mb'?.72:1,send:p[0]==='mb'?.15:.04,long:p[0]==='mb'})}
+ });
+ const st=el.querySelector('#v21st'),fa=new Float32Array(1024);let pk=0,pkT=0;
+ setInterval(()=>{if(!AC){return}let cur=0;if(SND.an){SND.an.getFloatTimeDomainData(fa);for(let i=0;i<fa.length;i++){const x=Math.abs(fa[i]);if(x>cur)cur=x}}const n=performance.now();if(cur>pk||n-pkT>1500){pk=cur;pkT=n}
+  st.textContent=`AC ${AC.state} · 프리렌더 ${v21Live().length}/${V21.MAX} · 실시간 ${SND.voices.filter(v=>v.end>AC.currentTime).length}/${SND.MAXV} · 버퍼 ${V21.buf.size} (대기 ${V21.q.length}) · 피크 ${pk>0?(20*Math.log10(pk)).toFixed(1):'-∞'} dBFS · 스틸 ${V21.stats.stolen} 버림 ${V21.stats.dropped}`},250)}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',v21Board);else setTimeout(v21Board,0);
+/*==/V21-SND==*/
 const GEAR={knight:['고블린 톱날검','늑대송곳니 장검','묘지기의 장송검','숯불 대검','만년설 양손검','심연 파멸검'],archer:['고블린 뿔활','늑대힘줄 활','흑단 묘지궁','화염 장궁','서리결 장궁','심연 그림자활'],mage:['고블린 뼈지팡이','달늑대 지팡이','망령의 지팡이','용암 홍옥 지팡이','빙정 지팡이','심연의 홀'],armor:['징박이 가죽갑옷','늑대털 사슬갑옷','묘지기의 흑철갑','화산 비늘갑옷','서리 백은갑','심연 마갑']};
 const bTier=()=>{const t=TIER();if(t<7)return t;if(t>8)return t;return Math.random()<.25?8:7};
 const TIER=()=>[0,1,2,3,0,4,5,6,7,4,5,6,7,7,7,7,7,7,8,8,8,8,8,9,9,9,10,10,10,11,11,12,12,12,12,12,13,13,13,13,13][S.zone]??2;
@@ -1410,7 +1754,7 @@ function drop(type,x,y,n,rar){for(let i=0;i<n;i++){const r0=rar||0;fx.push({type
 function die(m){
  if(m.boss&&!m.slowDone){m.slowDone=1;slowK=RM?1:.32;slowT=RM?0:.6;shake=Math.max(shake,.5);burst(m.x,m.y,30,'#ffb347');fx.push({type:'ring',x:m.x,y:m.y,r:150,c:'#ffb347',t:.7,d:.7})}
  fx.push({type:'corpse',x:m.x,y:m.y,kind:m.kind,c:m.color,r:m.r,f:P.x<m.x?-1:1,t:.55,d:.55});
- deathFX(m);funDie(m);play('die');cry(m.kind,1,!!(m.boss||m.angry||m.enr));play('coin');drop('coin',m.x,m.y,m.boss?14:4);
+ deathFX(m);funDie(m);v21Die(m);drop('coin',m.x,m.y,m.boss?14:4);
  S.exp+=m.exp;S.gold+=Math.round(m.gold*rnd(.8,1.3)*(1+Math.min(2,(affSum('gold')+(S.doll?10:0)+BON.gold+S.sp.luk*2)/100))*funGold());
  if(P.target===m)P.target=null;
  mobs=mobs.filter(x=>x!==m);
